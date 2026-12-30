@@ -1,4 +1,3 @@
-
 import { Request, Response, NextFunction } from "express";
 import { CropServices } from "./crop.service.js";
 import sendResponse from "../../utils/sendResponse.js";
@@ -9,7 +8,24 @@ const createCrop = async (
   next: NextFunction
 ) => {
   try {
-    const result = await CropServices.createCrop(req.body);
+    const { name, category, description, image } = req.body;
+
+    if (!name || !category || !description || !image) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "All crop fields are required",
+      });
+    }
+
+    const result = await CropServices.createCrop({
+      name,
+      category,
+      description,
+      image,
+      createdBy: res.locals.user.id,
+      isActive: true,
+    });
 
     sendResponse(res, {
       statusCode: 201,
@@ -86,7 +102,15 @@ const updateCrop = async (
       });
     }
 
-    const result = await CropServices.updateCrop(id, req.body);
+    const { name, category, description, image, isActive } = req.body;
+
+    const result = await CropServices.updateCrop(id, {
+      name,
+      category,
+      description,
+      image,
+      isActive,
+    });
 
     sendResponse(res, {
       statusCode: 200,

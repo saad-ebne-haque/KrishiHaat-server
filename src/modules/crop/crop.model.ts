@@ -26,8 +26,7 @@ const cropSchema = new Schema<ICrop>(
       default: true,
     },
     createdBy: {
-      type: Schema.Types.ObjectId,
-      ref: "User",
+      type: String,
       required: true,
     },
   },

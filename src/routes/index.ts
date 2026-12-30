@@ -1,6 +1,9 @@
 import { Router } from "express";
+import cropRoutes from "../modules/crop/crop.route";
 
 const router = Router();
+
+router.use("/crops", cropRoutes);
 
 router.get("/health", (_req, res) => {
   res.status(200).json({

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { CropControllers } from "./crop.controller";
+import { CropControllers } from "./crop.controller.js";
 
 const router = Router();
 

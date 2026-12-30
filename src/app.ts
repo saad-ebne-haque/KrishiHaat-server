@@ -1,9 +1,9 @@
 import express from "express";
 import cors from "cors";
 
-import apiRoutes from "./routes";
-import notFound from "./middlewares/notFound";
-import globalErrorHandler from "./middlewares/globalErrorHandler";
+import apiRoutes from "./routes/index.js";
+import notFound from "./middlewares/notFound.js";
+import globalErrorHandler from "./middlewares/globalErrorHandler.js";
 
 const app = express();
 

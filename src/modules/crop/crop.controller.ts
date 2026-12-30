@@ -1,7 +1,7 @@
 
 import { Request, Response, NextFunction } from "express";
-import { CropServices } from "./crop.service";
-import sendResponse from "../../utils/sendResponse";
+import { CropServices } from "./crop.service.js";
+import sendResponse from "../../utils/sendResponse.js";
 
 const createCrop = async (
   req: Request,

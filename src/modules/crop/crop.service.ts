@@ -1,5 +1,5 @@
-import Crop from "./crop.model";
-import { ICrop } from "./crop.interface";
+import Crop from "./crop.model.js";
+import { ICrop } from "./crop.interface.js";
 
 const createCrop = async (payload: ICrop) => {
   const result = await Crop.create(payload);

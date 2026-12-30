@@ -1,5 +1,5 @@
 import { model, Schema } from "mongoose";
-import { ICrop } from "./crop.interface";
+import { ICrop } from "./crop.interface.js";
 
 const cropSchema = new Schema<ICrop>(
   {

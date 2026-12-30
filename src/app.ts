@@ -1,6 +1,8 @@
 import express from "express";
 import cors from "cors";
+import { toNodeHandler } from "better-auth/node";
 
+import { auth } from "./config/auth.js";
 import apiRoutes from "./routes/index.js";
 import notFound from "./middlewares/notFound.js";
 import globalErrorHandler from "./middlewares/globalErrorHandler.js";
@@ -8,6 +10,10 @@ import globalErrorHandler from "./middlewares/globalErrorHandler.js";
 const app = express();
 
 app.use(cors());
+
+// Better Auth must be before express.json()
+app.all("/api/auth/*splat", toNodeHandler(auth));
+
 app.use(express.json());
 
 app.get("/", (_req, res) => {

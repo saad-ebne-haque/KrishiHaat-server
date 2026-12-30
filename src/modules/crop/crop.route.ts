@@ -1,11 +1,27 @@
 import { Router } from "express";
 import { CropControllers } from "./crop.controller.js";
+import authMiddleware from "../../middlewares/auth.middleware.js";
+import roleMiddleware from "../../middlewares/role.middleware.js";
 
 const router = Router();
 
-router.post("/", CropControllers.createCrop);
+// Public routes
 router.get("/", CropControllers.getAllCrops);
 router.get("/:id", CropControllers.getSingleCrop);
-router.patch("/:id", CropControllers.updateCrop);
+
+// Admin only
+router.post(
+  "/",
+  authMiddleware,
+  roleMiddleware("admin"),
+  CropControllers.createCrop
+);
+
+router.patch(
+  "/:id",
+  authMiddleware,
+  roleMiddleware("admin"),
+  CropControllers.updateCrop
+);
 
 export default router;

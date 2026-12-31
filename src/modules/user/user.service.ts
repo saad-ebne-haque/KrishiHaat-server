@@ -1,8 +1,13 @@
 
 import mongoose from "mongoose";
 
+type BetterAuthUser = {
+  _id: string;
+  [key: string]: any;
+};
+
 const userCollection = () =>
-  mongoose.connection.collection("user");
+  mongoose.connection.collection<BetterAuthUser>("user");
 
 const getAllUsers = async () => {
   return userCollection()
@@ -28,20 +33,12 @@ const updateUserRole = async (
   userId: string,
   role: "user" | "operator" | "admin"
 ) => {
-  if (!mongoose.Types.ObjectId.isValid(userId)) {
-    throw new Error("Invalid user ID");
-  }
-
-  if (!["user", "operator", "admin"].includes(role)) {
-    throw new Error("Invalid user role");
-  }
-
   const result = await userCollection().findOneAndUpdate(
-    { _id: new mongoose.Types.ObjectId(userId) },
+    { _id: userId },
     {
       $set: {
         role,
-        isVerified: role === "operator" ? false : false,
+        isVerified: false,
       },
     },
     { returnDocument: "after" }
@@ -58,13 +55,9 @@ const verifyOperator = async (
   userId: string,
   isVerified: boolean
 ) => {
-  if (!mongoose.Types.ObjectId.isValid(userId)) {
-    throw new Error("Invalid user ID");
-  }
-
   const result = await userCollection().findOneAndUpdate(
     {
-      _id: new mongoose.Types.ObjectId(userId),
+      _id: userId,
       role: "operator",
     },
     {

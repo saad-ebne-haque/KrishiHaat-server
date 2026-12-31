@@ -21,6 +21,15 @@ router.get(
   OrderControllers.getBuyerOrders
 );
 
+// Operator: View buyers and their orders
+router.get(
+  "/operator/buyers",
+  authMiddleware,
+  roleMiddleware("operator"),
+  OrderControllers.getOperatorBuyers
+);
+
+// Buyer: View single order
 router.get(
   "/:id",
   authMiddleware,

@@ -93,8 +93,31 @@ const getSingleOrder = async (
   }
 };
 
+// Operator: Get buyers from operator's batches
+const getOperatorBuyers = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await OrderServices.getOperatorBuyers(
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Operator buyers retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const OrderControllers = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
+  getOperatorBuyers,
 };

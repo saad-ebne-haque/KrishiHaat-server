@@ -1,6 +1,7 @@
 
 import axios from "axios";
 import mongoose from "mongoose";
+
 import Order from "../order/order.model.js";
 import Batch from "../batch/batch.model.js";
 import Payment from "./payment.model.js";
@@ -31,33 +32,80 @@ const initiatePayment = async (
 
   const existingPayment = await Payment.findOne({
     orderId: order._id,
-    status: "PENDING",
   });
 
-  if (existingPayment) {
-    throw new Error("A payment is already pending for this order");
+  if (existingPayment?.status === "PENDING") {
+    throw new Error("A payment is already pending");
   }
 
-  const payment = await Payment.create({
-    orderId: order._id,
-    buyerId,
-    tranId: order.tranId,
-    amount: order.totalAmount,
-    currency: "BDT",
-    status: "PENDING",
-  });
+  if (existingPayment?.status === "VALID") {
+    throw new Error("This order has already been paid");
+  }
 
-  const paymentData = {
+  // Generate a new transaction ID for every payment attempt.
+  const tranId = `KH-${new mongoose.Types.ObjectId().toString()}`;
+
+  let payment;
+
+  if (existingPayment) {
+    payment = await Payment.findOneAndUpdate(
+      {
+        _id: existingPayment._id,
+        status: { $in: ["FAILED", "CANCELLED"] },
+      },
+      {
+        tranId,
+        amount: order.totalAmount,
+        status: "PENDING",
+        valId: undefined,
+        bankTranId: undefined,
+        cardType: undefined,
+        paymentGatewayData: undefined,
+      },
+      { new: true }
+    );
+
+    if (!payment) {
+      throw new Error("Payment is already being processed");
+    }
+  } else {
+    payment = await Payment.create({
+      orderId: order._id,
+      buyerId,
+      tranId,
+      amount: order.totalAmount,
+      currency: "BDT",
+      status: "PENDING",
+    });
+  }
+
+  const backendUrl = process.env.BETTER_AUTH_URL;
+  const paymentUrl = process.env.SSL_PAYMENT_URL;
+
+  if (
+    !process.env.STORE_ID ||
+    !process.env.STORE_PASSWORD ||
+    !backendUrl ||
+    !paymentUrl
+  ) {
+    await Payment.findByIdAndUpdate(payment._id, {
+      status: "FAILED",
+    });
+
+    throw new Error("SSLCommerz environment variables are missing");
+  }
+
+  const paymentData: Record<string, string> = {
     store_id: process.env.STORE_ID,
     store_passwd: process.env.STORE_PASSWORD,
-    total_amount: order.totalAmount,
+    total_amount: String(order.totalAmount),
     currency: "BDT",
-    tran_id: order.tranId,
+    tran_id: tranId,
 
-    success_url: `${process.env.BETTER_AUTH_URL}/api/v1/payments/success`,
-    fail_url: `${process.env.BETTER_AUTH_URL}/api/v1/payments/fail`,
-    cancel_url: `${process.env.BETTER_AUTH_URL}/api/v1/payments/cancel`,
-    ipn_url: `${process.env.BETTER_AUTH_URL}/api/v1/payments/ipn`,
+    success_url: `${backendUrl}/api/v1/payments/success`,
+    fail_url: `${backendUrl}/api/v1/payments/fail`,
+    cancel_url: `${backendUrl}/api/v1/payments/cancel`,
+    ipn_url: `${backendUrl}/api/v1/payments/ipn`,
 
     shipping_method: "NO",
     product_name: "Fresh Farm Products",
@@ -76,17 +124,13 @@ const initiatePayment = async (
 
   try {
     const response = await axios.post(
-      `${process.env.SSL_PAYMENT_URL}/gwprocess/v4/api.php`,
-      new URLSearchParams(
-        Object.entries(paymentData).map(([key, value]) => [
-          key,
-          String(value),
-        ])
-      ),
+      `${paymentUrl}/gwprocess/v4/api.php`,
+      new URLSearchParams(paymentData),
       {
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
         },
+        timeout: 20000,
       }
     );
 
@@ -94,109 +138,157 @@ const initiatePayment = async (
       response.data.status !== "SUCCESS" ||
       !response.data.GatewayPageURL
     ) {
-      await Payment.findByIdAndUpdate(payment._id, {
-        status: "FAILED",
-      });
-
-      throw new Error("Payment initialization failed");
+      throw new Error(
+        response.data.failedreason || "Payment initialization failed"
+      );
     }
 
     return {
       paymentUrl: response.data.GatewayPageURL,
       paymentId: payment._id,
-      tranId: order.tranId,
+      tranId,
     };
   } catch (error) {
-    await Payment.findByIdAndUpdate(payment._id, {
-      status: "FAILED",
-    });
+    await Payment.findOneAndUpdate(
+      {
+        _id: payment._id,
+        status: "PENDING",
+      },
+      {
+        status: "FAILED",
+      }
+    );
 
     throw error;
   }
 };
 
-const validatePayment = async (payload: Record<string, any>) => {
-  const { tran_id, val_id, status } = payload;
+// Verify payment directly with SSLCommerz server.
+const validatePayment = async (
+  payload: Record<string, unknown>
+) => {
+  const tranId = payload.tran_id;
+  const valId = payload.val_id;
 
-  const order = await Order.findOne({ tranId: tran_id });
+  if (
+    typeof tranId !== "string" ||
+    typeof valId !== "string" ||
+    payload.status !== "VALID"
+  ) {
+    throw new Error("Invalid payment callback");
+  }
+
+  const payment = await Payment.findOne({
+    tranId,
+    status: "PENDING",
+  });
+
+  if (!payment) {
+    const alreadyProcessed = await Payment.findOne({
+      tranId,
+      status: "VALID",
+    });
+
+    if (alreadyProcessed) {
+      return Order.findById(alreadyProcessed.orderId);
+    }
+
+    throw new Error("Pending payment not found");
+  }
+
+  const validationUrl = process.env.SSL_VALIDATION_URL;
+
+  if (
+    !validationUrl ||
+    !process.env.STORE_ID ||
+    !process.env.STORE_PASSWORD
+  ) {
+    throw new Error("Payment validation configuration is missing");
+  }
+
+  const validationResponse = await axios.get(validationUrl, {
+    params: {
+      val_id: valId,
+      store_id: process.env.STORE_ID,
+      store_passwd: process.env.STORE_PASSWORD,
+      format: "json",
+    },
+    timeout: 20000,
+  });
+
+  const validation = validationResponse.data;
+
+  if (
+    !["VALID", "VALIDATED"].includes(validation.status)
+  ) {
+    throw new Error("SSLCommerz payment validation failed");
+  }
+
+  // Verify transaction details against our database.
+  if (
+    validation.tran_id !== payment.tranId ||
+    Number(validation.amount) !== payment.amount ||
+    Number(validation.store_amount) <= 0 ||
+    Number(validation.store_amount) > payment.amount ||
+    validation.currency !== "BDT" ||
+    validation.currency_type !== "BDT" ||
+    validation.val_id !== valId
+  ) {
+    throw new Error("Payment information mismatch");
+  }
+
+  const order = await Order.findById(payment.orderId);
 
   if (!order) {
     throw new Error("Order not found");
   }
 
-  const payment = await Payment.findOne({ tranId: tran_id });
-
-  if (!payment) {
-    throw new Error("Payment record not found");
-  }
-
-  if (order.paymentStatus === "paid") {
-    return order;
-  }
-
-  if (status !== "VALID" || !val_id) {
-    throw new Error("Invalid payment response");
-  }
-
-  const validationResponse = await axios.get(
-    process.env.SSL_VALIDATION_URL!,
-    {
-      params: {
-        val_id,
-        store_id: process.env.STORE_ID,
-        store_passwd: process.env.STORE_PASSWORD,
-        format: "json",
-      },
-    }
-  );
-
-  const validation = validationResponse.data;
-
   if (
-    validation.status !== "VALID" &&
-    validation.status !== "VALIDATED"
+    order.buyerId !== payment.buyerId ||
+    order.totalAmount !== payment.amount
   ) {
-    throw new Error("Payment validation failed");
-  }
-
-  if (
-    validation.tran_id !== order.tranId ||
-    Number(validation.amount) !== order.totalAmount ||
-    validation.currency !== "BDT"
-  ) {
-    throw new Error("Payment information mismatch");
+    throw new Error("Order and payment information mismatch");
   }
 
   const session = await mongoose.startSession();
 
   try {
     await session.withTransaction(async () => {
+      // Atomically claim the pending payment.
       const updatedPayment = await Payment.findOneAndUpdate(
         {
-          tranId: tran_id,
+          _id: payment._id,
           status: "PENDING",
         },
         {
           status: "VALID",
-          valId: val_id,
+          valId,
           bankTranId: validation.bank_tran_id,
           cardType: validation.card_type,
           paymentGatewayData: validation,
         },
-        { new: true, session }
+        {
+          new: true,
+          session,
+        }
       );
 
       if (!updatedPayment) {
-        const alreadyPaid = await Order.findOne({
-          tranId: tran_id,
-          paymentStatus: "paid",
-        }).session(session);
-
-        if (alreadyPaid) return;
-
         throw new Error("Payment has already been processed");
       }
 
+      // Check order status before changing stock.
+      const pendingOrder = await Order.findOne({
+        _id: order._id,
+        orderStatus: "pending",
+        paymentStatus: "unpaid",
+      }).session(session);
+
+      if (!pendingOrder) {
+        throw new Error("Order is no longer payable");
+      }
+
+      // Atomic stock update prevents overselling.
       const updatedBatch = await Batch.findOneAndUpdate(
         {
           _id: order.batchId,
@@ -210,11 +302,25 @@ const validatePayment = async (payload: Record<string, any>) => {
             soldKg: order.quantityKg,
           },
         },
-        { new: true, session }
+        {
+          new: true,
+          session,
+        }
       );
 
       if (!updatedBatch) {
-        throw new Error("Batch stock is no longer available");
+        // Payment was received, but stock is unavailable.
+        // Mark it for refund instead of pretending the order succeeded.
+        await Order.findByIdAndUpdate(
+          order._id,
+          {
+            orderStatus: "failed",
+            paymentStatus: "refund_pending",
+          },
+          { session }
+        );
+
+        return;
       }
 
       await Order.findByIdAndUpdate(
@@ -237,28 +343,45 @@ const handleFailedPayment = async (
   tranId: string,
   status: "FAILED" | "CANCELLED"
 ) => {
-  const payment = await Payment.findOneAndUpdate(
-    { tranId, status: "PENDING" },
-    { status },
-    { new: true }
-  );
+  const session = await mongoose.startSession();
 
-  if (!payment) {
-    throw new Error("Pending payment not found");
+  try {
+    await session.withTransaction(async () => {
+      const payment = await Payment.findOneAndUpdate(
+        {
+          tranId,
+          status: "PENDING",
+        },
+        {
+          status,
+        },
+        {
+          new: true,
+          session,
+        }
+      );
+
+      if (!payment) {
+        throw new Error("Pending payment not found");
+      }
+
+      await Order.findOneAndUpdate(
+        {
+          _id: payment.orderId,
+          paymentStatus: "unpaid",
+        },
+        {
+          orderStatus: "failed",
+          paymentStatus: "failed",
+        },
+        { session }
+      );
+    });
+  } finally {
+    await session.endSession();
   }
 
-  await Order.findOneAndUpdate(
-    {
-      tranId,
-      paymentStatus: "unpaid",
-    },
-    {
-      orderStatus: "failed",
-      paymentStatus: "failed",
-    }
-  );
-
-  return payment;
+  return Payment.findOne({ tranId });
 };
 
 export const PaymentServices = {

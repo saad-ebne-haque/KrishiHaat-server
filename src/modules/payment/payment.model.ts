@@ -11,7 +11,7 @@ const paymentSchema = new Schema<IPayment>(
       type: Schema.Types.ObjectId,
       ref: "Order",
       required: true,
-      index: true,
+      unique: true,
     },
     buyerId: {
       type: String,

@@ -6,12 +6,16 @@ import roleMiddleware from "../../middlewares/role.middleware.js";
 
 const router = Router();
 
-// Admin only: Get all registered users
-router.get(
-  "/",
-  authMiddleware,
-  roleMiddleware("admin"),
-  UserControllers.getAllUsers
-);
+// All routes require Admin authentication.
+router.use(authMiddleware, roleMiddleware("admin"));
+
+// Get all users
+router.get("/", UserControllers.getAllUsers);
+
+// Change user role
+router.patch("/:id/role", UserControllers.updateUserRole);
+
+// Verify or revoke operator verification
+router.patch("/:id/verify", UserControllers.verifyOperator);
 
 export default router;

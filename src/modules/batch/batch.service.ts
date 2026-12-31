@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 import Batch from "./batch.model.js";
 import Crop from "../crop/crop.model.js";
@@ -33,8 +34,19 @@ const createBatch = async (payload: IBatch) => {
   return result;
 };
 
+// Public: Get available open batches
 const getAllBatches = async () => {
-  return Batch.find({ status: "open", availableKg: { $gt: 0 } })
+  return Batch.find({
+    status: "open",
+    availableKg: { $gt: 0 },
+  })
+    .populate("cropId")
+    .sort({ createdAt: -1 });
+};
+
+// Admin: Get all batches regardless of status
+const getAllBatchesForAdmin = async () => {
+  return Batch.find()
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
@@ -54,9 +66,9 @@ const getSingleBatch = async (id: string) => {
 };
 
 const getOperatorBatches = async (operatorId: string) => {
-  return Batch.find({ operatorId }).populate("cropId").sort({
-    createdAt: -1,
-  });
+  return Batch.find({ operatorId })
+    .populate("cropId")
+    .sort({ createdAt: -1 });
 };
 
 const updateBatch = async (
@@ -159,6 +171,7 @@ const deleteBatch = async (id: string, operatorId: string) => {
 export const BatchServices = {
   createBatch,
   getAllBatches,
+  getAllBatchesForAdmin,
   getSingleBatch,
   getOperatorBatches,
   updateBatch,

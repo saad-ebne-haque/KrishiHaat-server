@@ -73,6 +73,26 @@ const getAllBatches = async (
   }
 };
 
+// Admin: Get all batches regardless of status
+const getAllBatchesForAdmin = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await BatchServices.getAllBatchesForAdmin();
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "All batches retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const getSingleBatch = async (
   req: Request,
   res: Response,
@@ -228,6 +248,7 @@ const deleteBatch = async (
 export const BatchControllers = {
   createBatch,
   getAllBatches,
+  getAllBatchesForAdmin,
   getSingleBatch,
   getOperatorBatches,
   updateBatch,

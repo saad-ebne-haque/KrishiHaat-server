@@ -60,9 +60,7 @@ const createOrder = async (
     paymentStatus: "unpaid",
   };
 
-  const result = await Order.create(orderPayload);
-
-  return result;
+  return Order.create(orderPayload);
 };
 
 const getBuyerOrders = async (buyerId: string) => {
@@ -101,8 +99,27 @@ const getSingleOrder = async (
   return result;
 };
 
+// Operator: Get buyers from operator's batches
+const getOperatorBuyers = async (operatorId: string) => {
+  const batches = await Batch.find({ operatorId }).select("_id");
+
+  const batchIds = batches.map((batch) => batch._id);
+
+  return Order.find({
+    batchId: { $in: batchIds },
+  })
+    .populate({
+      path: "batchId",
+      populate: {
+        path: "cropId",
+      },
+    })
+    .sort({ createdAt: -1 });
+};
+
 export const OrderServices = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
+  getOperatorBuyers,
 };

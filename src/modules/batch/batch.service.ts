@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Batch from "./batch.model.js";
 import Crop from "../crop/crop.model.js";
 import { IBatch } from "./batch.interface.js";
+import Order from "../order/order.model.js";
 
 const createBatch = async (payload: IBatch) => {
   const crop = await Crop.findById(payload.cropId);
@@ -144,6 +145,44 @@ const updateBatchStatus = async (
 
   batch.status = status;
   await batch.save();
+
+  // Update related orders automatically.
+  if (status === "dispatched") {
+    await Order.updateMany(
+      {
+        batchId: batch._id,
+        orderStatus: "confirmed",
+      },
+      {
+        orderStatus: "dispatched",
+      }
+    );
+  }
+
+  if (status === "delivered") {
+    await Order.updateMany(
+      {
+        batchId: batch._id,
+        orderStatus: "dispatched",
+      },
+      {
+        orderStatus: "delivered",
+      }
+    );
+  }
+
+  if (status === "cancelled") {
+    await Order.updateMany(
+      {
+        batchId: batch._id,
+        orderStatus: "confirmed",
+      },
+      {
+        orderStatus: "cancelled",
+        paymentStatus: "refund_pending",
+      }
+    );
+  }
 
   return batch;
 };

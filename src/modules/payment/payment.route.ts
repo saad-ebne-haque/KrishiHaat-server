@@ -6,7 +6,7 @@ import roleMiddleware from "../../middlewares/role.middleware.js";
 
 const router = Router();
 
-// Buyer: Initiate payment
+// Buyer: Initialize payment
 router.post(
   "/initiate",
   authMiddleware,
@@ -18,5 +18,13 @@ router.post(
 router.post("/success", PaymentControllers.successPayment);
 router.post("/fail", PaymentControllers.failedPayment);
 router.post("/cancel", PaymentControllers.cancelledPayment);
+
+// Admin: Get all transactions
+router.get(
+  "/admin/all",
+  authMiddleware,
+  roleMiddleware("admin"),
+  PaymentControllers.getAllPayments
+);
 
 export default router;

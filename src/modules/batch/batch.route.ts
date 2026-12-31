@@ -10,6 +10,14 @@ const router = Router();
 router.get("/", BatchControllers.getAllBatches);
 router.get("/:id", BatchControllers.getSingleBatch);
 
+// Admin: Get all batches
+router.get(
+  "/admin/all",
+  authMiddleware,
+  roleMiddleware("admin"),
+  BatchControllers.getAllBatchesForAdmin
+);
+
 // Verified operator routes
 router.post(
   "/",

@@ -145,7 +145,6 @@ const initiatePayment = async (
       );
     }
 
-    // Reset failed order only after successful payment initialization.
     if (order.orderStatus === "failed") {
       const updatedOrder = await Order.findOneAndUpdate(
         {
@@ -355,6 +354,7 @@ const validatePayment = async (
   return Order.findById(order._id);
 };
 
+// Handle failed or cancelled payments
 const handleFailedPayment = async (
   tranId: string,
   status: "FAILED" | "CANCELLED"
@@ -400,8 +400,25 @@ const handleFailedPayment = async (
   return Payment.findOne({ tranId });
 };
 
+// Admin: Get all payment transactions
+const getAllPayments = async () => {
+  return Payment.find()
+    .populate({
+      path: "orderId",
+      populate: {
+        path: "batchId",
+        populate: {
+          path: "cropId",
+        },
+      },
+    })
+    .sort({ createdAt: -1 });
+};
+
 export const PaymentServices = {
   initiatePayment,
   validatePayment,
   handleFailedPayment,
+  getAllPayments,
 };
+

@@ -1,0 +1,100 @@
+
+import { Request, Response, NextFunction } from "express";
+import { OrderServices } from "./order.service.js";
+import sendResponse from "../../utils/sendResponse.js";
+
+const createOrder = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const { batchId, quantityKg } = req.body;
+
+    if (
+      !batchId ||
+      quantityKg === undefined ||
+      quantityKg === null
+    ) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Batch ID and quantity are required",
+      });
+    }
+
+    const result = await OrderServices.createOrder(
+      res.locals.user.id,
+      batchId,
+      quantityKg
+    );
+
+    return sendResponse(res, {
+      statusCode: 201,
+      success: true,
+      message: "Order created successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getBuyerOrders = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await OrderServices.getBuyerOrders(
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Your orders retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getSingleOrder = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid order ID",
+      });
+    }
+
+    const result = await OrderServices.getSingleOrder(
+      id,
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Order retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const OrderControllers = {
+  createOrder,
+  getBuyerOrders,
+  getSingleOrder,
+};

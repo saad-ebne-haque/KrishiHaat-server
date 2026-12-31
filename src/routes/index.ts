@@ -6,6 +6,8 @@ import orderRoutes from "../modules/order/order.route.js";
 import paymentRoutes from "../modules/payment/payment.route.js";
 import userRoutes from "../modules/user/user.route.js";
 import adminRoutes from "../modules/admin/admin.route.js";
+import aiRoutes from "../modules/ai/ai.route.js";
+
 
 const router = Router();
 
@@ -15,6 +17,8 @@ router.use("/orders", orderRoutes);
 router.use("/payments", paymentRoutes);
 router.use("/users", userRoutes);
 router.use("/admin", adminRoutes);
+router.use("/ai", aiRoutes);
+
 
 router.get("/health", (_req, res) => {
   res.status(200).json({

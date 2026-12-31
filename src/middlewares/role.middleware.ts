@@ -18,6 +18,14 @@ const roleMiddleware = (...allowedRoles: string[]) => {
       });
     }
 
+    // Only verified operators can access operator-protected routes.
+    if (user.role === "operator" && user.isVerified !== true) {
+      return res.status(403).json({
+        success: false,
+        message: "Your operator account is not verified yet!",
+      });
+    }
+
     next();
   };
 };

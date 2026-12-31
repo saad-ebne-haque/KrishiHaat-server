@@ -1,5 +1,5 @@
 
-import { Request, Response } from "express";
+import { Request, Response, NextFunction } from "express";
 import { PaymentServices } from "./payment.service.js";
 import sendResponse from "../../utils/sendResponse.js";
 
@@ -44,7 +44,11 @@ const successPayment = async (req: Request, res: Response) => {
   try {
     const result = await PaymentServices.validatePayment(req.body);
 
-    if (!result) {
+    if (
+      !result ||
+      result.orderStatus !== "confirmed" ||
+      result.paymentStatus !== "paid"
+    ) {
       return res.redirect(`${process.env.CLIENT_URL}/payment/fail`);
     }
 
@@ -86,9 +90,30 @@ const cancelledPayment = async (req: Request, res: Response) => {
   return res.redirect(`${process.env.CLIENT_URL}/payment/cancel`);
 };
 
+// Admin: Get all payment transactions
+const getAllPayments = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await PaymentServices.getAllPayments();
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Payment transactions retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const PaymentControllers = {
   initiatePayment,
   successPayment,
   failedPayment,
   cancelledPayment,
+  getAllPayments,
 };

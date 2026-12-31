@@ -1,3 +1,4 @@
+
 import express from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
@@ -11,9 +12,13 @@ const app = express();
 
 app.use(cors());
 
-// Better Auth must be before express.json()
+// Better Auth
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
+// Parse SSLCommerz form data
+app.use(express.urlencoded({ extended: true }));
+
+// Parse JSON data
 app.use(express.json());
 
 app.get("/", (_req, res) => {

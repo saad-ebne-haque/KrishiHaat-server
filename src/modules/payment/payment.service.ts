@@ -64,7 +64,7 @@ const initiatePayment = async (
         cardType: null,
         paymentGatewayData: null,
       },
-      { new: true }
+      { returnDocument: "after" }
     );
 
     if (!payment) {
@@ -81,7 +81,7 @@ const initiatePayment = async (
     });
   }
 
-  const backendUrl = process.env.BETTER_AUTH_URL;
+  const backendUrl = process.env.BACKEND_URL;
   const paymentUrl = process.env.SSL_PAYMENT_URL;
 
   if (
@@ -156,7 +156,7 @@ const initiatePayment = async (
           orderStatus: "pending",
           paymentStatus: "unpaid",
         },
-        { new: true }
+        { returnDocument: "after" }
       );
 
       if (!updatedOrder) {
@@ -287,7 +287,7 @@ const validatePayment = async (
           paymentGatewayData: validation,
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         }
       );
@@ -320,7 +320,7 @@ const validatePayment = async (
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         }
       );
@@ -354,7 +354,7 @@ const validatePayment = async (
   return Order.findById(order._id);
 };
 
-// Handle failed or cancelled payments
+// Handle failed or cancelled payments.
 const handleFailedPayment = async (
   tranId: string,
   status: "FAILED" | "CANCELLED"
@@ -372,7 +372,7 @@ const handleFailedPayment = async (
           status,
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
         }
       );
@@ -400,9 +400,24 @@ const handleFailedPayment = async (
   return Payment.findOne({ tranId });
 };
 
-// Admin: Get all payment transactions
+// Admin: Get all payment transactions.
 const getAllPayments = async () => {
   return Payment.find()
+    .populate({
+      path: "orderId",
+      populate: {
+        path: "batchId",
+        populate: {
+          path: "cropId",
+        },
+      },
+    })
+    .sort({ createdAt: -1 });
+};
+
+// Buyer: Get own payment transactions.
+const getBuyerPayments = async (buyerId: string) => {
+  return Payment.find({ buyerId })
     .populate({
       path: "orderId",
       populate: {
@@ -420,5 +435,5 @@ export const PaymentServices = {
   validatePayment,
   handleFailedPayment,
   getAllPayments,
+  getBuyerPayments,
 };
-

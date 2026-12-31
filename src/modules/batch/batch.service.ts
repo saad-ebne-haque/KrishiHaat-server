@@ -72,6 +72,7 @@ const getOperatorBatches = async (operatorId: string) => {
     .sort({ createdAt: -1 });
 };
 
+
 const updateBatch = async (
   id: string,
   operatorId: string,
@@ -87,41 +88,52 @@ const updateBatch = async (
     throw new Error("Only open batches can be updated");
   }
 
+  const totalKg = payload.totalKg ?? batch.totalKg;
+  const pricePerKg = payload.pricePerKg ?? batch.pricePerKg;
+  const minOrderKg = payload.minOrderKg ?? batch.minOrderKg;
+
   if (
-    payload.totalKg !== undefined &&
-    payload.totalKg < batch.soldKg
+    totalKg <= 0 ||
+    totalKg < batch.soldKg ||
+    pricePerKg <= 0 ||
+    minOrderKg <= 0 ||
+    minOrderKg > totalKg
   ) {
-    throw new Error("Total quantity cannot be less than sold quantity");
+    throw new Error("Invalid batch information");
   }
 
-  if (payload.harvestDate && new Date(payload.harvestDate) <= new Date()) {
+  if (
+    payload.harvestDate &&
+    new Date(payload.harvestDate) <= new Date()
+  ) {
     throw new Error("Harvest date must be in the future");
   }
 
-  const allowedUpdates = {
-    cropId: payload.cropId,
-    totalKg: payload.totalKg,
-    pricePerKg: payload.pricePerKg,
-    minOrderKg: payload.minOrderKg,
-    harvestDate: payload.harvestDate,
-    location: payload.location,
-    description: payload.description,
-  };
+  if (payload.cropId) {
+    const crop = await Crop.findById(payload.cropId);
 
-  Object.entries(allowedUpdates).forEach(([key, value]) => {
-    if (value !== undefined) {
-      (batch as any)[key] = value;
+    if (!crop || !crop.isActive) {
+      throw new Error("Crop not found or inactive");
     }
-  });
+  }
 
   if (payload.totalKg !== undefined) {
-    batch.availableKg = payload.totalKg - batch.soldKg;
+    batch.totalKg = totalKg;
+    batch.availableKg = totalKg - batch.soldKg;
   }
+
+  if (payload.cropId !== undefined) batch.cropId = payload.cropId;
+  if (payload.pricePerKg !== undefined) batch.pricePerKg = pricePerKg;
+  if (payload.minOrderKg !== undefined) batch.minOrderKg = minOrderKg;
+  if (payload.harvestDate !== undefined) batch.harvestDate = payload.harvestDate;
+  if (payload.location !== undefined) batch.location = payload.location;
+  if (payload.description !== undefined) batch.description = payload.description;
 
   await batch.save();
 
   return batch;
 };
+
 
 const updateBatchStatus = async (
   id: string,
@@ -187,6 +199,7 @@ const updateBatchStatus = async (
   return batch;
 };
 
+
 const deleteBatch = async (id: string, operatorId: string) => {
   const batch = await Batch.findOne({ _id: id, operatorId });
 
@@ -194,18 +207,28 @@ const deleteBatch = async (id: string, operatorId: string) => {
     throw new Error("Batch not found");
   }
 
-  if (batch.soldKg > 0) {
-    throw new Error("Cannot delete a batch with sold quantity");
-  }
-
   if (batch.status !== "open") {
     throw new Error("Only open batches can be deleted");
+  }
+
+  const existingOrders = await Order.exists({
+    batchId: batch._id,
+    orderStatus: {
+      $in: ["confirmed", "dispatched", "delivered"],
+    },
+  });
+
+  if (existingOrders) {
+    throw new Error(
+      "Cannot delete a batch with confirmed orders"
+    );
   }
 
   await batch.deleteOne();
 
   return batch;
 };
+
 
 export const BatchServices = {
   createBatch,

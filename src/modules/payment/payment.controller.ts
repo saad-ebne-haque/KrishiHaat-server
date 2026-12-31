@@ -1,0 +1,70 @@
+
+import { Request, Response } from "express";
+import { PaymentServices } from "./payment.service.js";
+
+const successPayment = async (req: Request, res: Response) => {
+  try {
+    const result = await PaymentServices.validatePayment(req.body);
+
+    if (!result) {
+      return res.redirect(
+        `${process.env.CLIENT_URL}/payment/fail`
+      );
+    }
+
+    return res.redirect(
+      `${process.env.CLIENT_URL}/payment/success?orderId=${result._id}`
+    );
+  } catch (error) {
+    console.error("Payment success error:", error);
+
+    return res.redirect(
+      `${process.env.CLIENT_URL}/payment/fail`
+    );
+  }
+};
+
+const failedPayment = async (req: Request, res: Response) => {
+  try {
+    const { tran_id } = req.body;
+
+    if (tran_id) {
+      await PaymentServices.handleFailedPayment(
+        tran_id,
+        "FAILED"
+      );
+    }
+  } catch (error) {
+    console.error("Payment failed callback error:", error);
+  }
+
+  return res.redirect(
+    `${process.env.CLIENT_URL}/payment/fail`
+  );
+};
+
+const cancelledPayment = async (req: Request, res: Response) => {
+  try {
+    const { tran_id } = req.body;
+
+    if (tran_id) {
+      await PaymentServices.handleFailedPayment(
+        tran_id,
+        "CANCELLED"
+      );
+    }
+  } catch (error) {
+    console.error("Payment cancel callback error:", error);
+  }
+
+  return res.redirect(
+    `${process.env.CLIENT_URL}/payment/cancel`
+  );
+};
+
+export const PaymentControllers = {
+  successPayment,
+  failedPayment,
+  cancelledPayment,
+};
+

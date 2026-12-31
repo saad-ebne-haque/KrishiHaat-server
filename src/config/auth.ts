@@ -17,8 +17,9 @@ export const auth = betterAuth({
     baseURL: process.env.BETTER_AUTH_URL,
 
     trustedOrigins: [
-        process.env.CLIENT_URL!,
-    ],
+  "http://localhost:3000",
+  "https://krishi-haat-client-gules.vercel.app",
+],
 
     advanced: {
         defaultCookieAttributes: {

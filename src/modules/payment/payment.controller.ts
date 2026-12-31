@@ -40,6 +40,7 @@ const initiatePayment = async (req: Request, res: Response) => {
   }
 };
 
+// SSLCommerz success callback
 const successPayment = async (req: Request, res: Response) => {
   try {
     const result = await PaymentServices.validatePayment(req.body);
@@ -62,6 +63,7 @@ const successPayment = async (req: Request, res: Response) => {
   }
 };
 
+// SSLCommerz failed callback
 const failedPayment = async (req: Request, res: Response) => {
   try {
     const { tran_id } = req.body;
@@ -76,6 +78,7 @@ const failedPayment = async (req: Request, res: Response) => {
   return res.redirect(`${process.env.CLIENT_URL}/payment/fail`);
 };
 
+// SSLCommerz cancelled callback
 const cancelledPayment = async (req: Request, res: Response) => {
   try {
     const { tran_id } = req.body;
@@ -88,6 +91,44 @@ const cancelledPayment = async (req: Request, res: Response) => {
   }
 
   return res.redirect(`${process.env.CLIENT_URL}/payment/cancel`);
+};
+
+// SSLCommerz IPN callback
+const ipnPayment = async (req: Request, res: Response) => {
+  try {
+    const { tran_id, status } = req.body;
+
+    if (!tran_id || typeof tran_id !== "string") {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid transaction ID",
+      });
+    }
+
+    if (status === "VALID") {
+      await PaymentServices.validatePayment(req.body);
+    } else if (status === "FAILED" || status === "CANCELLED") {
+      await PaymentServices.handleFailedPayment(
+        tran_id,
+        status
+      );
+    }
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "IPN notification processed successfully",
+    });
+  } catch (error) {
+    console.error("IPN Error:", error);
+
+    return sendResponse(res, {
+      statusCode: 500,
+      success: false,
+      message: "IPN processing failed",
+    });
+  }
 };
 
 // Admin: Get all payment transactions
@@ -115,5 +156,6 @@ export const PaymentControllers = {
   successPayment,
   failedPayment,
   cancelledPayment,
+  ipnPayment,
   getAllPayments,
 };

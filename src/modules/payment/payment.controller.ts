@@ -124,9 +124,12 @@ const ipnPayment = async (req: Request, res: Response) => {
     console.error("IPN Error:", error);
 
     return sendResponse(res, {
-      statusCode: 500,
+      statusCode: 400,
       success: false,
-      message: "IPN processing failed",
+      message:
+        error instanceof Error
+          ? error.message
+          : "IPN processing failed",
     });
   }
 };

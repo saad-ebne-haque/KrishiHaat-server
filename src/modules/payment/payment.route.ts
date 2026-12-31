@@ -19,6 +19,9 @@ router.post("/success", PaymentControllers.successPayment);
 router.post("/fail", PaymentControllers.failedPayment);
 router.post("/cancel", PaymentControllers.cancelledPayment);
 
+// SSLCommerz IPN
+router.post("/ipn", PaymentControllers.ipnPayment);
+
 // Admin: Get all transactions
 router.get(
   "/admin/all",

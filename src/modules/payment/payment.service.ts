@@ -23,10 +23,13 @@ const initiatePayment = async (
     throw new Error("Order not found");
   }
 
-  if (
-    order.orderStatus !== "pending" ||
-    order.paymentStatus !== "unpaid"
-  ) {
+  const canPay =
+    (order.orderStatus === "pending" &&
+      order.paymentStatus === "unpaid") ||
+    (order.orderStatus === "failed" &&
+      order.paymentStatus === "failed");
+
+  if (!canPay) {
     throw new Error("This order cannot be paid");
   }
 
@@ -42,7 +45,6 @@ const initiatePayment = async (
     throw new Error("This order has already been paid");
   }
 
-  // Generate a new transaction ID for every payment attempt.
   const tranId = `KH-${new mongoose.Types.ObjectId().toString()}`;
 
   let payment;
@@ -57,10 +59,10 @@ const initiatePayment = async (
         tranId,
         amount: order.totalAmount,
         status: "PENDING",
-        valId: undefined,
-        bankTranId: undefined,
-        cardType: undefined,
-        paymentGatewayData: undefined,
+        valId: null,
+        bankTranId: null,
+        cardType: null,
+        paymentGatewayData: null,
       },
       { new: true }
     );
@@ -141,6 +143,26 @@ const initiatePayment = async (
       throw new Error(
         response.data.failedreason || "Payment initialization failed"
       );
+    }
+
+    // Reset failed order only after successful payment initialization.
+    if (order.orderStatus === "failed") {
+      const updatedOrder = await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          orderStatus: "failed",
+          paymentStatus: "failed",
+        },
+        {
+          orderStatus: "pending",
+          paymentStatus: "unpaid",
+        },
+        { new: true }
+      );
+
+      if (!updatedOrder) {
+        throw new Error("Unable to reset order for payment retry");
+      }
     }
 
     return {
@@ -224,7 +246,6 @@ const validatePayment = async (
     throw new Error("SSLCommerz payment validation failed");
   }
 
-  // Verify transaction details against our database.
   if (
     validation.tran_id !== payment.tranId ||
     Number(validation.amount) !== payment.amount ||
@@ -254,7 +275,6 @@ const validatePayment = async (
 
   try {
     await session.withTransaction(async () => {
-      // Atomically claim the pending payment.
       const updatedPayment = await Payment.findOneAndUpdate(
         {
           _id: payment._id,
@@ -277,7 +297,6 @@ const validatePayment = async (
         throw new Error("Payment has already been processed");
       }
 
-      // Check order status before changing stock.
       const pendingOrder = await Order.findOne({
         _id: order._id,
         orderStatus: "pending",
@@ -288,7 +307,6 @@ const validatePayment = async (
         throw new Error("Order is no longer payable");
       }
 
-      // Atomic stock update prevents overselling.
       const updatedBatch = await Batch.findOneAndUpdate(
         {
           _id: order.batchId,
@@ -309,8 +327,6 @@ const validatePayment = async (
       );
 
       if (!updatedBatch) {
-        // Payment was received, but stock is unavailable.
-        // Mark it for refund instead of pretending the order succeeded.
         await Order.findByIdAndUpdate(
           order._id,
           {

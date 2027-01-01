@@ -1,3 +1,4 @@
+
 import { Request, Response, NextFunction } from "express";
 import { CropServices } from "./crop.service.js";
 import sendResponse from "../../utils/sendResponse.js";
@@ -10,7 +11,12 @@ const createCrop = async (
   try {
     const { name, category, description, image } = req.body;
 
-    if (!name || !category || !description || !image) {
+    if (
+      !name?.trim() ||
+      !category?.trim() ||
+      !description?.trim() ||
+      !image?.trim()
+    ) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
@@ -27,7 +33,7 @@ const createCrop = async (
       isActive: true,
     });
 
-    sendResponse(res, {
+    return sendResponse(res, {
       statusCode: 201,
       success: true,
       message: "Crop created successfully",
@@ -46,7 +52,7 @@ const getAllCrops = async (
   try {
     const result = await CropServices.getAllCrops();
 
-    sendResponse(res, {
+    return sendResponse(res, {
       statusCode: 200,
       success: true,
       message: "Crops retrieved successfully",
@@ -75,7 +81,7 @@ const getSingleCrop = async (
 
     const result = await CropServices.getSingleCrop(id);
 
-    sendResponse(res, {
+    return sendResponse(res, {
       statusCode: 200,
       success: true,
       message: "Crop retrieved successfully",
@@ -104,6 +110,20 @@ const updateCrop = async (
 
     const { name, category, description, image, isActive } = req.body;
 
+    if (
+      name === undefined &&
+      category === undefined &&
+      description === undefined &&
+      image === undefined &&
+      isActive === undefined
+    ) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "At least one field is required to update",
+      });
+    }
+
     const result = await CropServices.updateCrop(id, {
       name,
       category,
@@ -112,11 +132,40 @@ const updateCrop = async (
       isActive,
     });
 
-    sendResponse(res, {
+    return sendResponse(res, {
       statusCode: 200,
       success: true,
       message: "Crop updated successfully",
       data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteCrop = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid crop ID",
+      });
+    }
+
+    const result = await CropServices.deleteCrop(id);
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: result.message,
+      data: result.crop,
     });
   } catch (error) {
     next(error);
@@ -128,4 +177,5 @@ export const CropControllers = {
   getAllCrops,
   getSingleCrop,
   updateCrop,
+  deleteCrop,
 };

@@ -1,3 +1,4 @@
+
 import { Router } from "express";
 import { CropControllers } from "./crop.controller.js";
 import authMiddleware from "../../middlewares/auth.middleware.js";
@@ -22,6 +23,13 @@ router.patch(
   authMiddleware,
   roleMiddleware("admin"),
   CropControllers.updateCrop
+);
+
+router.delete(
+  "/:id",
+  authMiddleware,
+  roleMiddleware("admin"),
+  CropControllers.deleteCrop
 );
 
 export default router;

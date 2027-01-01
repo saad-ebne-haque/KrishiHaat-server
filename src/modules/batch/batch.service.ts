@@ -30,22 +30,24 @@ const createBatch = async (payload: IBatch) => {
     availableKg: payload.totalKg,
     soldKg: 0,
     status: "open",
+    approvalStatus: "pending",
   });
 
   return result;
 };
 
-// Public: Get available open batches
+// Public: Only admin-approved and available batches
 const getAllBatches = async () => {
   return Batch.find({
     status: "open",
+    approvalStatus: "approved",
     availableKg: { $gt: 0 },
   })
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
 
-// Admin: Get all batches regardless of status
+// Admin: Get all batches regardless of approval/status
 const getAllBatchesForAdmin = async () => {
   return Batch.find()
     .populate("cropId")
@@ -66,12 +68,12 @@ const getSingleBatch = async (id: string) => {
   return result;
 };
 
+// Operator: Get own batches including pending and rejected
 const getOperatorBatches = async (operatorId: string) => {
   return Batch.find({ operatorId })
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
-
 
 const updateBatch = async (
   id: string,
@@ -125,15 +127,21 @@ const updateBatch = async (
   if (payload.cropId !== undefined) batch.cropId = payload.cropId;
   if (payload.pricePerKg !== undefined) batch.pricePerKg = pricePerKg;
   if (payload.minOrderKg !== undefined) batch.minOrderKg = minOrderKg;
-  if (payload.harvestDate !== undefined) batch.harvestDate = payload.harvestDate;
+  if (payload.harvestDate !== undefined) {
+    batch.harvestDate = payload.harvestDate;
+  }
   if (payload.location !== undefined) batch.location = payload.location;
-  if (payload.description !== undefined) batch.description = payload.description;
+  if (payload.description !== undefined) {
+    batch.description = payload.description;
+  }
+
+  // Any operator edit requires fresh admin approval.
+  batch.approvalStatus = "pending";
 
   await batch.save();
 
   return batch;
 };
-
 
 const updateBatchStatus = async (
   id: string,
@@ -144,6 +152,10 @@ const updateBatchStatus = async (
 
   if (!batch) {
     throw new Error("Batch not found");
+  }
+
+  if (batch.approvalStatus !== "approved") {
+    throw new Error("Batch must be approved by admin first");
   }
 
   const allowedTransitions: Record<string, string[]> = {
@@ -199,7 +211,6 @@ const updateBatchStatus = async (
   return batch;
 };
 
-
 const deleteBatch = async (id: string, operatorId: string) => {
   const batch = await Batch.findOne({ _id: id, operatorId });
 
@@ -219,16 +230,13 @@ const deleteBatch = async (id: string, operatorId: string) => {
   });
 
   if (existingOrders) {
-    throw new Error(
-      "Cannot delete a batch with confirmed orders"
-    );
+    throw new Error("Cannot delete a batch with confirmed orders");
   }
 
   await batch.deleteOne();
 
   return batch;
 };
-
 
 export const BatchServices = {
   createBatch,

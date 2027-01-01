@@ -25,6 +25,10 @@ const createOrder = async (
     throw new Error("Batch not found");
   }
 
+  if (batch.approvalStatus !== "approved") {
+    throw new Error("This batch has not been approved by admin yet");
+  }
+
   if (batch.status !== "open") {
     throw new Error("This batch is not available for ordering");
   }

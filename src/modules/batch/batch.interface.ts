@@ -1,3 +1,4 @@
+
 import { Types } from "mongoose";
 
 export type BatchStatus =
@@ -5,6 +6,11 @@ export type BatchStatus =
   | "dispatched"
   | "delivered"
   | "cancelled";
+
+export type BatchApprovalStatus =
+  | "pending"
+  | "approved"
+  | "rejected";
 
 export interface IBatch {
   cropId: Types.ObjectId;
@@ -18,4 +24,5 @@ export interface IBatch {
   location: string;
   description: string;
   status: BatchStatus;
+  approvalStatus: BatchApprovalStatus;
 }

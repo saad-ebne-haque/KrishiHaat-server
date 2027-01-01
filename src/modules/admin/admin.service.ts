@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 import Crop from "../crop/crop.model.js";
@@ -14,6 +15,7 @@ const getDashboardStats = async () => {
     totalCrops,
     totalBatches,
     openBatches,
+    pendingApprovalBatches,
     totalOrders,
     pendingOrders,
     paidOrders,
@@ -27,6 +29,7 @@ const getDashboardStats = async () => {
     Crop.countDocuments(),
     Batch.countDocuments(),
     Batch.countDocuments({ status: "open" }),
+    Batch.countDocuments({ approvalStatus: "pending" }),
     Order.countDocuments(),
     Order.countDocuments({ orderStatus: "pending" }),
     Order.countDocuments({ paymentStatus: "paid" }),
@@ -57,6 +60,7 @@ const getDashboardStats = async () => {
     batches: {
       total: totalBatches,
       open: openBatches,
+      pendingApproval: pendingApprovalBatches,
     },
     orders: {
       total: totalOrders,
@@ -121,8 +125,78 @@ const verifyOperator = async (userId: string) => {
   return result;
 };
 
+// Admin: Get batches awaiting approval
+const getPendingBatches = async () => {
+  return Batch.find({ approvalStatus: "pending" })
+    .populate("cropId")
+    .sort({ createdAt: -1 });
+};
+
+// Admin: Approve a pending batch
+const approveBatch = async (batchId: string) => {
+  if (!mongoose.Types.ObjectId.isValid(batchId)) {
+    throw new Error("Invalid batch ID");
+  }
+
+  const result = await Batch.findOneAndUpdate(
+    {
+      _id: batchId,
+      approvalStatus: "pending",
+      status: "open",
+    },
+    {
+      $set: {
+        approvalStatus: "approved",
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  ).populate("cropId");
+
+  if (!result) {
+    throw new Error("Pending batch not found or already reviewed");
+  }
+
+  return result;
+};
+
+// Admin: Reject a pending batch
+const rejectBatch = async (batchId: string) => {
+  if (!mongoose.Types.ObjectId.isValid(batchId)) {
+    throw new Error("Invalid batch ID");
+  }
+
+  const result = await Batch.findOneAndUpdate(
+    {
+      _id: batchId,
+      approvalStatus: "pending",
+      status: "open",
+    },
+    {
+      $set: {
+        approvalStatus: "rejected",
+      },
+    },
+    {
+      new: true,
+      runValidators: true,
+    }
+  ).populate("cropId");
+
+  if (!result) {
+    throw new Error("Pending batch not found or already reviewed");
+  }
+
+  return result;
+};
+
 export const AdminServices = {
   getDashboardStats,
   getAllUsers,
   verifyOperator,
+  getPendingBatches,
+  approveBatch,
+  rejectBatch,
 };

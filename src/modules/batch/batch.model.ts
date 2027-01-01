@@ -1,3 +1,4 @@
+
 import { model, Schema } from "mongoose";
 import { IBatch } from "./batch.interface.js";
 
@@ -56,6 +57,12 @@ const batchSchema = new Schema<IBatch>(
       type: String,
       enum: ["open", "dispatched", "delivered", "cancelled"],
       default: "open",
+    },
+    approvalStatus: {
+      type: String,
+      enum: ["pending", "approved", "rejected"],
+      default: "pending",
+      index: true,
     },
   },
   {

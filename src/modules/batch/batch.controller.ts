@@ -108,12 +108,22 @@ const getAllBatches = async (
       typeof req.query.sort === "string"
         ? req.query.sort
         : undefined;
+    const page =
+      typeof req.query.page === "string"
+        ? Number.parseInt(req.query.page, 10)
+        : undefined;
+    const limit =
+      typeof req.query.limit === "string"
+        ? Number.parseInt(req.query.limit, 10)
+        : undefined;
 
     const result = await BatchServices.getAllBatches({
       search,
       category,
       district,
       sort,
+      page,
+      limit,
     });
 
     return sendResponse(res, {

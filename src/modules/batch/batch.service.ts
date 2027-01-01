@@ -79,6 +79,8 @@ const getAllBatches = async (query: {
   category?: string;
   district?: string;
   sort?: string;
+  page?: number;
+  limit?: number;
 }) => {
   const baseQuery: Record<string, unknown> = {
     status: "open",
@@ -130,11 +132,25 @@ const getAllBatches = async (query: {
           ? { harvestDate: 1, createdAt: -1 }
           : { createdAt: -1 };
 
-  const batches = await Batch.find(baseQuery)
-    .populate("cropId")
-    .sort(sortBy);
+  const page = Math.max(1, query.page || 1);
+  const limit = Math.max(1, Math.min(50, query.limit || 9));
 
-  return batches;
+  const [batches, total] = await Promise.all([
+    Batch.find(baseQuery)
+    .populate("cropId")
+      .sort(sortBy)
+      .skip((page - 1) * limit)
+      .limit(limit),
+    Batch.countDocuments(baseQuery),
+  ]);
+
+  return {
+    batches,
+    total,
+    page,
+    limit,
+    totalPages: Math.max(1, Math.ceil(total / limit)),
+  };
 };
 
 // Admin: Get all batches.

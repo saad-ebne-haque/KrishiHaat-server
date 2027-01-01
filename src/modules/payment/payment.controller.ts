@@ -3,15 +3,18 @@ import { Request, Response, NextFunction } from "express";
 import { PaymentServices } from "./payment.service.js";
 import sendResponse from "../../utils/sendResponse.js";
 
+const getClientUrl = () =>
+  (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/+$/, "");
+
 const initiatePayment = async (req: Request, res: Response) => {
   try {
     const { orderId } = req.body;
 
-    if (!orderId) {
+    if (typeof orderId !== "string" || !orderId.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
-        message: "Order ID is required",
+        message: "Valid order ID is required",
       });
     }
 
@@ -50,16 +53,15 @@ const successPayment = async (req: Request, res: Response) => {
       result.orderStatus !== "confirmed" ||
       result.paymentStatus !== "paid"
     ) {
-      return res.redirect(`${process.env.CLIENT_URL}/payment/fail`);
+      return res.redirect(`${getClientUrl()}/payment/fail`);
     }
 
     return res.redirect(
-      `${process.env.CLIENT_URL}/payment/success?orderId=${result._id}`
+      `${getClientUrl()}/payment/success?orderId=${encodeURIComponent(String(result._id))}`
     );
   } catch (error) {
     console.error("Payment success error:", error);
-
-    return res.redirect(`${process.env.CLIENT_URL}/payment/fail`);
+    return res.redirect(`${getClientUrl()}/payment/fail`);
   }
 };
 
@@ -68,14 +70,14 @@ const failedPayment = async (req: Request, res: Response) => {
   try {
     const { tran_id } = req.body;
 
-    if (tran_id) {
+    if (typeof tran_id === "string" && tran_id.trim()) {
       await PaymentServices.handleFailedPayment(tran_id, "FAILED");
     }
   } catch (error) {
     console.error("Payment failed callback error:", error);
   }
 
-  return res.redirect(`${process.env.CLIENT_URL}/payment/fail`);
+  return res.redirect(`${getClientUrl()}/payment/fail`);
 };
 
 // SSLCommerz cancelled callback
@@ -83,14 +85,14 @@ const cancelledPayment = async (req: Request, res: Response) => {
   try {
     const { tran_id } = req.body;
 
-    if (tran_id) {
+    if (typeof tran_id === "string" && tran_id.trim()) {
       await PaymentServices.handleFailedPayment(tran_id, "CANCELLED");
     }
   } catch (error) {
     console.error("Payment cancel callback error:", error);
   }
 
-  return res.redirect(`${process.env.CLIENT_URL}/payment/cancel`);
+  return res.redirect(`${getClientUrl()}/payment/cancel`);
 };
 
 // SSLCommerz IPN callback
@@ -98,7 +100,7 @@ const ipnPayment = async (req: Request, res: Response) => {
   try {
     const { tran_id, status } = req.body;
 
-    if (!tran_id || typeof tran_id !== "string") {
+    if (typeof tran_id !== "string" || !tran_id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
@@ -110,6 +112,12 @@ const ipnPayment = async (req: Request, res: Response) => {
       await PaymentServices.validatePayment(req.body);
     } else if (status === "FAILED" || status === "CANCELLED") {
       await PaymentServices.handleFailedPayment(tran_id, status);
+    } else {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Unsupported payment status",
+      });
     }
 
     return sendResponse(res, {

@@ -23,7 +23,16 @@ const initiatePayment = async (
     throw new Error("Order not found");
   }
 
-  // Only admin-approved and open batches can be paid.
+  const canPay =
+    (order.orderStatus === "pending" &&
+      order.paymentStatus === "unpaid") ||
+    (order.orderStatus === "failed" &&
+      order.paymentStatus === "failed");
+
+  if (!canPay) {
+    throw new Error("This order cannot be paid");
+  }
+
   const batch = await Batch.findById(order.batchId);
 
   if (
@@ -34,16 +43,6 @@ const initiatePayment = async (
     batch.availableKg < order.quantityKg
   ) {
     throw new Error("This batch is not available for payment");
-  }
-
-  const canPay =
-    (order.orderStatus === "pending" &&
-      order.paymentStatus === "unpaid") ||
-    (order.orderStatus === "failed" &&
-      order.paymentStatus === "failed");
-
-  if (!canPay) {
-    throw new Error("This order cannot be paid");
   }
 
   const existingPayment = await Payment.findOne({
@@ -71,27 +70,41 @@ const initiatePayment = async (
       {
         tranId,
         amount: order.totalAmount,
+        currency: "BDT",
         status: "PENDING",
         valId: null,
         bankTranId: null,
         cardType: null,
         paymentGatewayData: null,
       },
-      { returnDocument: "after" }
+      {
+        returnDocument: "after",
+      }
     );
 
     if (!payment) {
       throw new Error("Payment is already being processed");
     }
   } else {
-    payment = await Payment.create({
-      orderId: order._id,
-      buyerId,
-      tranId,
-      amount: order.totalAmount,
-      currency: "BDT",
-      status: "PENDING",
-    });
+    try {
+      payment = await Payment.create({
+        orderId: order._id,
+        buyerId,
+        tranId,
+        amount: order.totalAmount,
+        currency: "BDT",
+        status: "PENDING",
+      });
+    } catch (error) {
+      if (
+        error instanceof mongoose.mongo.MongoServerError &&
+        error.code === 11000
+      ) {
+        throw new Error("A payment is already being processed");
+      }
+
+      throw error;
+    }
   }
 
   const backendUrl = process.env.BACKEND_URL;
@@ -103,9 +116,10 @@ const initiatePayment = async (
     !backendUrl ||
     !paymentUrl
   ) {
-    await Payment.findByIdAndUpdate(payment._id, {
-      status: "FAILED",
-    });
+    await Payment.findOneAndUpdate(
+      { _id: payment._id, status: "PENDING" },
+      { status: "FAILED" }
+    );
 
     throw new Error("SSLCommerz environment variables are missing");
   }
@@ -158,10 +172,12 @@ const initiatePayment = async (
       );
     }
 
+    // Reset failed order only after gateway initialization succeeds.
     if (order.orderStatus === "failed") {
       const updatedOrder = await Order.findOneAndUpdate(
         {
           _id: order._id,
+          buyerId,
           orderStatus: "failed",
           paymentStatus: "failed",
         },
@@ -169,7 +185,9 @@ const initiatePayment = async (
           orderStatus: "pending",
           paymentStatus: "unpaid",
         },
-        { returnDocument: "after" }
+        {
+          returnDocument: "after",
+        }
       );
 
       if (!updatedOrder) {
@@ -218,6 +236,7 @@ const validatePayment = async (
   });
 
   if (!payment) {
+    // Allow repeated successful callbacks without processing twice.
     const alreadyProcessed = await Payment.findOne({
       tranId,
       status: "VALID",
@@ -240,6 +259,7 @@ const validatePayment = async (
     throw new Error("Payment validation configuration is missing");
   }
 
+  // Verify the transaction directly with SSLCommerz.
   const validationResponse = await axios.get(validationUrl, {
     params: {
       val_id: valId,
@@ -258,6 +278,7 @@ const validatePayment = async (
     throw new Error("SSLCommerz payment validation failed");
   }
 
+  // Validate all important gateway transaction information.
   if (
     validation.tran_id !== payment.tranId ||
     Number(validation.amount) !== payment.amount ||
@@ -287,6 +308,7 @@ const validatePayment = async (
 
   try {
     await session.withTransaction(async () => {
+      // Atomically claim this pending payment.
       const updatedPayment = await Payment.findOneAndUpdate(
         {
           _id: payment._id,
@@ -309,55 +331,87 @@ const validatePayment = async (
         throw new Error("Payment has already been processed");
       }
 
-      const pendingOrder = await Order.findOne({
-        _id: order._id,
-        orderStatus: "pending",
-        paymentStatus: "unpaid",
-      }).session(session);
+      const currentOrder = await Order.findById(
+        order._id
+      ).session(session);
 
-      if (!pendingOrder) {
-        throw new Error("Order is no longer payable");
+      if (!currentOrder) {
+        throw new Error("Order not found");
       }
 
-      // Only approved batches can have their stock reduced.
-      const updatedBatch = await Batch.findOneAndUpdate(
-        {
-          _id: order.batchId,
-          approvalStatus: "approved",
-          status: "open",
-          harvestDate: { $gt: new Date() },
-          availableKg: { $gte: order.quantityKg },
-        },
-        {
-          $inc: {
-            availableKg: -order.quantityKg,
-            soldKg: order.quantityKg,
-          },
-        },
-        {
-          returnDocument: "after",
-          session,
-        }
-      );
+      if (currentOrder.paymentStatus === "paid") {
+        throw new Error("Order has already been paid");
+      }
 
-      if (!updatedBatch) {
-        await Order.findByIdAndUpdate(
-          order._id,
+      if (
+        currentOrder.buyerId !== payment.buyerId ||
+        currentOrder.totalAmount !== payment.amount
+      ) {
+        throw new Error("Order and payment information mismatch");
+      }
+
+      // Only a pending unpaid order can consume available stock.
+      const canConfirmOrder =
+        currentOrder.orderStatus === "pending" &&
+        currentOrder.paymentStatus === "unpaid";
+
+      if (canConfirmOrder) {
+        // Atomic stock decrement prevents overselling.
+        const updatedBatch = await Batch.findOneAndUpdate(
           {
-            orderStatus: "failed",
-            paymentStatus: "refund_pending",
+            _id: currentOrder.batchId,
+            approvalStatus: "approved",
+            status: "open",
+            harvestDate: { $gt: new Date() },
+            availableKg: { $gte: currentOrder.quantityKg },
           },
-          { session }
+          {
+            $inc: {
+              availableKg: -currentOrder.quantityKg,
+              soldKg: currentOrder.quantityKg,
+            },
+          },
+          {
+            returnDocument: "after",
+            session,
+          }
         );
 
-        return;
+        if (updatedBatch) {
+          const confirmedOrder = await Order.findOneAndUpdate(
+            {
+              _id: currentOrder._id,
+              orderStatus: "pending",
+              paymentStatus: "unpaid",
+            },
+            {
+              orderStatus: "confirmed",
+              paymentStatus: "paid",
+            },
+            {
+              returnDocument: "after",
+              session,
+            }
+          );
+
+          if (!confirmedOrder) {
+            throw new Error("Unable to confirm order");
+          }
+
+          return;
+        }
       }
 
+      // Gateway received the money, but the order cannot be fulfilled.
+      // Keep the successful payment record and mark refund as pending.
       await Order.findByIdAndUpdate(
-        order._id,
+        currentOrder._id,
         {
-          orderStatus: "confirmed",
-          paymentStatus: "paid",
+          orderStatus:
+            currentOrder.orderStatus === "cancelled"
+              ? "cancelled"
+              : "failed",
+          paymentStatus: "refund_pending",
         },
         { session }
       );
@@ -393,6 +447,20 @@ const handleFailedPayment = async (
       );
 
       if (!payment) {
+        // Repeated callbacks must not overwrite a completed payment.
+        const existingPayment = await Payment.findOne({
+          tranId,
+        }).session(session);
+
+        if (
+          existingPayment &&
+          ["FAILED", "CANCELLED", "VALID"].includes(
+            existingPayment.status
+          )
+        ) {
+          return;
+        }
+
         throw new Error("Pending payment not found");
       }
 

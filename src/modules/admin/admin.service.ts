@@ -29,7 +29,13 @@ const getDashboardStats = async () => {
     Crop.countDocuments(),
     Batch.countDocuments(),
     Batch.countDocuments({ status: "open" }),
-    Batch.countDocuments({ approvalStatus: "pending" }),
+    Batch.countDocuments({
+      status: "open",
+      $or: [
+        { approvalStatus: "pending" },
+        { approvalStatus: { $exists: false } },
+      ],
+    }),
     Order.countDocuments(),
     Order.countDocuments({ orderStatus: "pending" }),
     Order.countDocuments({ paymentStatus: "paid" }),
@@ -125,9 +131,15 @@ const verifyOperator = async (userId: string) => {
   return result;
 };
 
-// Admin: Get batches awaiting approval
+// Admin: Get pending batches, including legacy records
 const getPendingBatches = async () => {
-  return Batch.find({ approvalStatus: "pending" })
+  return Batch.find({
+    status: "open",
+    $or: [
+      { approvalStatus: "pending" },
+      { approvalStatus: { $exists: false } },
+    ],
+  })
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
@@ -141,8 +153,11 @@ const approveBatch = async (batchId: string) => {
   const result = await Batch.findOneAndUpdate(
     {
       _id: batchId,
-      approvalStatus: "pending",
       status: "open",
+      $or: [
+        { approvalStatus: "pending" },
+        { approvalStatus: { $exists: false } },
+      ],
     },
     {
       $set: {
@@ -171,8 +186,11 @@ const rejectBatch = async (batchId: string) => {
   const result = await Batch.findOneAndUpdate(
     {
       _id: batchId,
-      approvalStatus: "pending",
       status: "open",
+      $or: [
+        { approvalStatus: "pending" },
+        { approvalStatus: { $exists: false } },
+      ],
     },
     {
       $set: {

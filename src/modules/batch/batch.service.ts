@@ -142,34 +142,39 @@ const updateBatch = async (
     throw new Error("Invalid batch ID");
   }
 
-  const batch = await Batch.findOne({
-    _id: id,
-    operatorId,
-  });
+  const editableFields = [
+    "cropId",
+    "totalKg",
+    "pricePerKg",
+    "minOrderKg",
+    "harvestDate",
+    "location",
+    "description",
+  ];
 
-  if (!batch) {
-    throw new Error("Batch not found");
-  }
-
-  if (batch.status !== "open") {
-    throw new Error("Only open batches can be updated");
-  }
-
-  const totalKg = payload.totalKg ?? batch.totalKg;
-  const pricePerKg = payload.pricePerKg ?? batch.pricePerKg;
-  const minOrderKg = payload.minOrderKg ?? batch.minOrderKg;
-
-  validateBatchNumbers(
-    totalKg,
-    pricePerKg,
-    minOrderKg,
-    batch.soldKg
+  const hasEditableField = editableFields.some(
+    (field) => payload[field as keyof IBatch] !== undefined
   );
 
-  const harvestDate =
-    payload.harvestDate !== undefined
-      ? validateHarvestDate(payload.harvestDate)
-      : batch.harvestDate;
+  if (!hasEditableField) {
+    throw new Error("No valid batch information provided");
+  }
+
+  if (
+    payload.location !== undefined &&
+    (typeof payload.location !== "string" ||
+      !payload.location.trim())
+  ) {
+    throw new Error("Location cannot be empty");
+  }
+
+  if (
+    payload.description !== undefined &&
+    (typeof payload.description !== "string" ||
+      !payload.description.trim())
+  ) {
+    throw new Error("Description cannot be empty");
+  }
 
   if (
     payload.cropId !== undefined &&
@@ -178,88 +183,141 @@ const updateBatch = async (
     throw new Error("Invalid crop ID");
   }
 
-  if (payload.cropId !== undefined) {
-    const crop = await Crop.findById(payload.cropId);
+  const session = await mongoose.startSession();
 
-    if (!crop || !crop.isActive) {
-      throw new Error("Crop not found or inactive");
-    }
-  }
+  let updatedBatch: mongoose.HydratedDocument<IBatch> | null = null;
 
-  // Prevent editing while a gateway payment is in progress.
-  const pendingOrders = await Order.find({
-    batchId: batch._id,
-    orderStatus: "pending",
-    paymentStatus: "unpaid",
-  }).select("_id");
+  try {
+    await session.withTransaction(async () => {
+      const batch = await Batch.findOne({
+        _id: id,
+        operatorId,
+      }).session(session);
 
-  const pendingOrderIds = pendingOrders.map(
-    (order) => order._id
-  );
+      if (!batch) {
+        throw new Error("Batch not found");
+      }
 
-  if (pendingOrderIds.length > 0) {
-    const activePayment = await Payment.exists({
-      orderId: { $in: pendingOrderIds },
-      status: "PENDING",
-    });
+      if (batch.status !== "open") {
+        throw new Error("Only open batches can be updated");
+      }
 
-    if (activePayment) {
-      throw new Error(
-        "Cannot edit this batch while a payment is being processed"
+      const totalKg = payload.totalKg ?? batch.totalKg;
+      const pricePerKg = payload.pricePerKg ?? batch.pricePerKg;
+      const minOrderKg = payload.minOrderKg ?? batch.minOrderKg;
+
+      validateBatchNumbers(
+        totalKg,
+        pricePerKg,
+        minOrderKg,
+        batch.soldKg
       );
-    }
-  }
 
-  if (payload.totalKg !== undefined) {
-    batch.totalKg = totalKg;
-    batch.availableKg = totalKg - batch.soldKg;
-  }
+      const harvestDate =
+        payload.harvestDate !== undefined
+          ? validateHarvestDate(payload.harvestDate)
+          : batch.harvestDate;
 
-  if (payload.cropId !== undefined) {
-    batch.cropId = payload.cropId;
-  }
+      if (payload.cropId !== undefined) {
+        const crop = await Crop.findById(payload.cropId).session(
+          session
+        );
 
-  if (payload.pricePerKg !== undefined) {
-    batch.pricePerKg = pricePerKg;
-  }
+        if (!crop || !crop.isActive) {
+          throw new Error("Crop not found or inactive");
+        }
 
-  if (payload.minOrderKg !== undefined) {
-    batch.minOrderKg = minOrderKg;
-  }
+        batch.cropId = new mongoose.Types.ObjectId(
+          String(payload.cropId)
+        );
+      }
 
-  if (payload.harvestDate !== undefined) {
-    batch.harvestDate = harvestDate;
-  }
-
-  if (payload.location !== undefined) {
-    batch.location = payload.location;
-  }
-
-  if (payload.description !== undefined) {
-    batch.description = payload.description;
-  }
-
-  // Invalidate old unpaid orders to prevent stale prices.
-  if (pendingOrderIds.length > 0) {
-    await Order.updateMany(
-      {
-        _id: { $in: pendingOrderIds },
+      // Find existing unpaid orders.
+      const pendingOrders = await Order.find({
+        batchId: batch._id,
         orderStatus: "pending",
         paymentStatus: "unpaid",
-      },
-      {
-        orderStatus: "cancelled",
-        paymentStatus: "failed",
+      })
+        .select("_id")
+        .session(session);
+
+      const pendingOrderIds = pendingOrders.map(
+        (order) => order._id
+      );
+
+      // Prevent editing while payment is being processed.
+      if (pendingOrderIds.length > 0) {
+        const activePayment = await Payment.exists({
+          orderId: { $in: pendingOrderIds },
+          status: "PENDING",
+        }).session(session);
+
+        if (activePayment) {
+          throw new Error(
+            "Cannot edit this batch while a payment is being processed"
+          );
+        }
       }
-    );
+
+      if (payload.totalKg !== undefined) {
+        batch.totalKg = totalKg;
+        batch.availableKg = totalKg - batch.soldKg;
+      }
+
+      if (payload.pricePerKg !== undefined) {
+        batch.pricePerKg = pricePerKg;
+      }
+
+      if (payload.minOrderKg !== undefined) {
+        batch.minOrderKg = minOrderKg;
+      }
+
+      if (payload.harvestDate !== undefined) {
+        batch.harvestDate = harvestDate;
+      }
+
+      if (payload.location !== undefined) {
+        batch.location = payload.location.trim();
+      }
+
+      if (payload.description !== undefined) {
+        batch.description = payload.description.trim();
+      }
+
+      // Cancel old unpaid orders to prevent stale order information.
+      if (pendingOrderIds.length > 0) {
+        await Order.updateMany(
+          {
+            _id: { $in: pendingOrderIds },
+            orderStatus: "pending",
+            paymentStatus: "unpaid",
+          },
+          {
+            $set: {
+              orderStatus: "cancelled",
+              paymentStatus: "failed",
+            },
+          },
+          { session }
+        );
+      }
+
+      // Every edit requires fresh admin approval.
+      batch.approvalStatus = "pending";
+
+      await batch.save({ session });
+
+      updatedBatch = batch;
+    });
+  } finally {
+    await session.endSession();
   }
 
-  // Every edit requires fresh admin approval.
-  batch.approvalStatus = "pending";
+  if (!updatedBatch) {
+    throw new Error("Batch update failed");
+  }
 
-  await batch.save();
-
-  return batch;
+  return updatedBatch;
 };
 
 // Operator: Update batch status.

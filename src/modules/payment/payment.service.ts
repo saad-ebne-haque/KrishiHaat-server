@@ -432,10 +432,7 @@ const validatePayment = async (
       await Order.findByIdAndUpdate(
         currentOrder._id,
         {
-          orderStatus:
-            currentOrder.orderStatus === "cancelled"
-              ? "cancelled"
-              : "failed",
+          orderStatus: "cancelled",
           paymentStatus: "refund_pending",
         },
         { session }

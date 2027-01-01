@@ -64,7 +64,7 @@ const successPayment = async (req: Request, res: Response) => {
 
     if (result.paymentStatus === "refund_pending") {
       return res.redirect(
-        `${getClientUrl()}/payment/success?status=refund_pending&orderId=${encodeURIComponent(String(result._id))}`
+        `${getClientUrl()}/payment/success?status=refund_pending&reason=sold_out&orderId=${encodeURIComponent(String(result._id))}`
       );
     }
 

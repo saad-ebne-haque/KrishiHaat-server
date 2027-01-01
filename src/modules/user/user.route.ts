@@ -8,6 +8,13 @@ import {
 
 const router = Router();
 
+// Self profile update: all authenticated roles
+router.patch(
+  "/profile",
+  verifyToken,
+  UserControllers.updateProfile
+);
+
 // All routes require Admin authentication.
 router.use(verifyToken, verifyAdmin);
 

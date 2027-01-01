@@ -25,18 +25,16 @@ const createBatch = async (payload: IBatch) => {
     throw new Error("Invalid batch information");
   }
 
-  const result = await Batch.create({
+  return Batch.create({
     ...payload,
     availableKg: payload.totalKg,
     soldKg: 0,
     status: "open",
     approvalStatus: "pending",
   });
-
-  return result;
 };
 
-// Public: Only admin-approved and available batches
+// Public: Only approved and available batches
 const getAllBatches = async () => {
   return Batch.find({
     status: "open",
@@ -47,19 +45,51 @@ const getAllBatches = async () => {
     .sort({ createdAt: -1 });
 };
 
-// Admin: Get all batches regardless of approval/status
+// Admin: Get all batches
 const getAllBatchesForAdmin = async () => {
   return Batch.find()
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
 
+// Public: Only admin-approved batches
 const getSingleBatch = async (id: string) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new Error("Invalid batch ID");
   }
 
-  const result = await Batch.findById(id).populate("cropId");
+  const result = await Batch.findOne({
+    _id: id,
+    approvalStatus: "approved",
+  }).populate("cropId");
+
+  if (!result) {
+    throw new Error("Batch not found or not available");
+  }
+
+  return result;
+};
+
+// Operator: Get own batches
+const getOperatorBatches = async (operatorId: string) => {
+  return Batch.find({ operatorId })
+    .populate("cropId")
+    .sort({ createdAt: -1 });
+};
+
+// Operator: Get own batch details, including pending/rejected
+const getOperatorBatchDetails = async (
+  id: string,
+  operatorId: string
+) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error("Invalid batch ID");
+  }
+
+  const result = await Batch.findOne({
+    _id: id,
+    operatorId,
+  }).populate("cropId");
 
   if (!result) {
     throw new Error("Batch not found");
@@ -68,18 +98,15 @@ const getSingleBatch = async (id: string) => {
   return result;
 };
 
-// Operator: Get own batches including pending and rejected
-const getOperatorBatches = async (operatorId: string) => {
-  return Batch.find({ operatorId })
-    .populate("cropId")
-    .sort({ createdAt: -1 });
-};
-
 const updateBatch = async (
   id: string,
   operatorId: string,
   payload: Partial<IBatch>
 ) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error("Invalid batch ID");
+  }
+
   const batch = await Batch.findOne({ _id: id, operatorId });
 
   if (!batch) {
@@ -127,15 +154,18 @@ const updateBatch = async (
   if (payload.cropId !== undefined) batch.cropId = payload.cropId;
   if (payload.pricePerKg !== undefined) batch.pricePerKg = pricePerKg;
   if (payload.minOrderKg !== undefined) batch.minOrderKg = minOrderKg;
+
   if (payload.harvestDate !== undefined) {
     batch.harvestDate = payload.harvestDate;
   }
+
   if (payload.location !== undefined) batch.location = payload.location;
+
   if (payload.description !== undefined) {
     batch.description = payload.description;
   }
 
-  // Any operator edit requires fresh admin approval.
+  // Every operator edit requires fresh admin approval.
   batch.approvalStatus = "pending";
 
   await batch.save();
@@ -170,7 +200,6 @@ const updateBatchStatus = async (
   batch.status = status;
   await batch.save();
 
-  // Update related orders automatically.
   if (status === "dispatched") {
     await Order.updateMany(
       {
@@ -244,6 +273,7 @@ export const BatchServices = {
   getAllBatchesForAdmin,
   getSingleBatch,
   getOperatorBatches,
+  getOperatorBatchDetails,
   updateBatch,
   updateBatchStatus,
   deleteBatch,

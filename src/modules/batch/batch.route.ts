@@ -33,6 +33,13 @@ router.get(
   BatchControllers.getOperatorBatches
 );
 
+router.get(
+  "/operator/my-batches/:id",
+  authMiddleware,
+  roleMiddleware("operator"),
+  BatchControllers.getOperatorBatchDetails
+);
+
 router.patch(
   "/:id",
   authMiddleware,

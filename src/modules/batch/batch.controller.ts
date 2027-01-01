@@ -93,6 +93,7 @@ const getAllBatchesForAdmin = async (
   }
 };
 
+// Public: Get only admin-approved batch details
 const getSingleBatch = async (
   req: Request,
   res: Response,
@@ -122,6 +123,7 @@ const getSingleBatch = async (
   }
 };
 
+// Operator: Get own batches including pending and rejected
 const getOperatorBatches = async (
   req: Request,
   res: Response,
@@ -136,6 +138,39 @@ const getOperatorBatches = async (
       statusCode: 200,
       success: true,
       message: "Your batches retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Operator: Get own batch details
+const getOperatorBatchDetails = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string") {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid batch ID",
+      });
+    }
+
+    const result = await BatchServices.getOperatorBatchDetails(
+      id,
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Your batch details retrieved successfully",
       data: result,
     });
   } catch (error) {
@@ -251,6 +286,7 @@ export const BatchControllers = {
   getAllBatchesForAdmin,
   getSingleBatch,
   getOperatorBatches,
+  getOperatorBatchDetails,
   updateBatch,
   updateBatchStatus,
   deleteBatch,

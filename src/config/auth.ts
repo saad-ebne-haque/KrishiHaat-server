@@ -44,6 +44,22 @@ export const auth = betterAuth({
         defaultValue: false,
         input: false,
       },
+      phone: {
+        type: "string",
+        required: false,
+      },
+      district: {
+        type: "string",
+        required: false,
+      },
+      address: {
+        type: "string",
+        required: false,
+      },
+      farmName: {
+        type: "string",
+        required: false,
+      },
     },
   },
 });

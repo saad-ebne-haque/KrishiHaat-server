@@ -1,16 +1,19 @@
 
 import { Router } from "express";
 import { PaymentControllers } from "./payment.controller.js";
-import authMiddleware from "../../middlewares/auth.middleware.js";
-import roleMiddleware from "../../middlewares/role.middleware.js";
+import {
+  verifyToken,
+  verifyAdmin,
+  verifyUser,
+} from "../../middlewares/jwt.middleware.js";
 
 const router = Router();
 
 // Buyer: Initiate payment
 router.post(
   "/initiate",
-  authMiddleware,
-  roleMiddleware("user"),
+  verifyToken,
+  verifyUser,
   PaymentControllers.initiatePayment
 );
 
@@ -23,16 +26,16 @@ router.post("/ipn", PaymentControllers.ipnPayment);
 // Buyer: Own payment history
 router.get(
   "/my-payments",
-  authMiddleware,
-  roleMiddleware("user"),
+  verifyToken,
+  verifyUser,
   PaymentControllers.getBuyerPayments
 );
 
 // Admin: All transactions
 router.get(
   "/admin/all",
-  authMiddleware,
-  roleMiddleware("admin"),
+  verifyToken,
+  verifyAdmin,
   PaymentControllers.getAllPayments
 );
 

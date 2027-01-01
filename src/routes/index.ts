@@ -8,6 +8,11 @@ import userRoutes from "../modules/user/user.route.js";
 import adminRoutes from "../modules/admin/admin.route.js";
 import aiRoutes from "../modules/ai/ai.route.js";
 import registrationRoutes from "../modules/user/registration.route.js";
+import authMiddleware from "../middlewares/auth.middleware.js";
+import {
+  signAccessToken,
+} from "../middlewares/jwt.middleware.js";
+import sendResponse from "../utils/sendResponse.js";
 
 
 const router = Router();
@@ -20,6 +25,31 @@ router.use("/users", userRoutes);
 router.use("/admin", adminRoutes);
 router.use("/ai", aiRoutes);
 router.use("/registration", registrationRoutes);
+
+router.get(
+  "/auth/token",
+  authMiddleware,
+  async (req, res, next) => {
+    try {
+      const user = res.locals.user;
+      const token = await signAccessToken({
+        id: user.id,
+        email: user.email,
+        role: user.role,
+        isVerified: user.isVerified,
+      });
+
+      return sendResponse(res, {
+        statusCode: 200,
+        success: true,
+        message: "Access token generated successfully",
+        data: { token },
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 router.get("/health", (_req, res) => {
   res.status(200).json({

@@ -1,13 +1,15 @@
 
 import { Router } from "express";
 import { AdminControllers } from "./admin.controller.js";
-import authMiddleware from "../../middlewares/auth.middleware.js";
-import roleMiddleware from "../../middlewares/role.middleware.js";
+import {
+  verifyToken,
+  verifyAdmin,
+} from "../../middlewares/jwt.middleware.js";
 
 const router = Router();
 
 // All admin routes require Admin authentication.
-router.use(authMiddleware, roleMiddleware("admin"));
+router.use(verifyToken, verifyAdmin);
 
 // Dashboard analytics
 router.get("/stats", AdminControllers.getDashboardStats);

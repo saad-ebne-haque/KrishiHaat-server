@@ -9,53 +9,70 @@ type RegistrationRole = "user" | "operator" | "admin";
 
 const registerAccount = async (req: Request, res: Response) => {
   try {
-    const { name, email, password, role } = req.body as {
+    const {
+      name,
+      email,
+      password,
+      role,
+      phone,
+      district,
+      address,
+      farmName,
+    } = req.body as {
       name?: string;
       email?: string;
       password?: string;
       role?: RegistrationRole;
+      phone?: string;
+      district?: string;
+      address?: string;
+      farmName?: string;
     };
 
     if (
       typeof name !== "string" ||
       typeof email !== "string" ||
       typeof password !== "string" ||
+      typeof phone !== "string" ||
+      typeof district !== "string" ||
+      typeof address !== "string" ||
       !name.trim() ||
       !email.trim() ||
       !password ||
+      !phone.trim() ||
+      !district.trim() ||
+      !address.trim() ||
       !role
     ) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
-        message: "Name, email, password and role are required",
+        message:
+          "Name, email, password, phone, district, address and role are required",
       });
     }
 
-    if (!["user", "operator", "admin"].includes(role)) {
-      return sendResponse(res, {
-        statusCode: 400,
-        success: false,
-        message: "Invalid account role",
-      });
-    }
-
-    if (password.length < 8) {
-      return sendResponse(res, {
-        statusCode: 400,
-        success: false,
-        message: "Password must be at least 8 characters",
-      });
-    }
+    const safeRole: "user" | "operator" =
+      role === "operator" ? "operator" : "user";
 
     if (
-      role === "admin" &&
-      process.env.NODE_ENV !== "development"
+      password.length < 6 ||
+      !/[a-z]/.test(password) ||
+      !/[A-Z]/.test(password)
     ) {
       return sendResponse(res, {
-        statusCode: 403,
+        statusCode: 400,
         success: false,
-        message: "Admin registration is disabled outside development",
+        message:
+          "Password must be at least 6 characters and include uppercase and lowercase letters",
+      });
+    }
+
+    if (safeRole === "operator" && (!farmName || !farmName.trim())) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Farm or group name is required for operator accounts",
       });
     }
 
@@ -83,8 +100,13 @@ const registerAccount = async (req: Request, res: Response) => {
       },
       {
         $set: {
-          role,
-          isVerified: role === "operator" ? false : role === "admin",
+          role: safeRole,
+          isVerified: false,
+          phone: phone.trim(),
+          district: district.trim(),
+          address: address.trim(),
+          farmName:
+            safeRole === "operator" ? farmName?.trim() : "",
         },
       }
     );
@@ -97,15 +119,19 @@ const registerAccount = async (req: Request, res: Response) => {
       statusCode: 201,
       success: true,
       message:
-        role === "operator"
+        safeRole === "operator"
           ? "Operator account created. Please wait for admin verification."
           : "Account created successfully. Please log in.",
       data: {
         id: result.user.id,
         name: result.user.name,
         email: result.user.email,
-        role,
-        isVerified: role === "admin",
+        role: safeRole,
+        phone: phone.trim(),
+        district: district.trim(),
+        address: address.trim(),
+        farmName: safeRole === "operator" ? farmName?.trim() : "",
+        isVerified: false,
       },
     });
   } catch (error) {

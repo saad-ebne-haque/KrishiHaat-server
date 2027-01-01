@@ -89,7 +89,20 @@ const initiatePayment = async (
     try {
       payment = await Payment.create({
         orderId: order._id,
+        batchId: order.batchId,
         buyerId,
+        buyerEmail:
+          typeof order.buyerEmail === "string"
+            ? order.buyerEmail
+            : "",
+        operatorEmail:
+          typeof order.operatorEmail === "string"
+            ? order.operatorEmail
+            : "",
+        cropName:
+          typeof order.cropName === "string"
+            ? order.cropName
+            : "",
         tranId,
         amount: order.totalAmount,
         currency: "BDT",

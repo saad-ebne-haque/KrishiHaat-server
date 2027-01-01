@@ -13,6 +13,11 @@ const cropSchema = new Schema<ICrop>(
       required: [true, "Crop category is required"],
       trim: true,
     },
+    season: {
+      type: String,
+      required: [true, "Crop season is required"],
+      trim: true,
+    },
     description: {
       type: String,
       required: true,

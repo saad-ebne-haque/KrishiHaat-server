@@ -19,6 +19,17 @@ export type PaymentStatus =
 export interface IOrder {
   buyerId: string;
   batchId: Types.ObjectId;
+  batchTitle: string;
+  cropName: string;
+  image: string;
+  harvestDate: Date;
+  operatorEmail: string;
+  farmName: string;
+  buyerName: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  deliveryAddress: string;
+  deliveryDistrict: string;
   quantityKg: number;
   pricePerKg: number;
   deliveryCharge: number;

@@ -9,11 +9,12 @@ const createCrop = async (
   next: NextFunction
 ) => {
   try {
-    const { name, category, description, image } = req.body;
+    const { name, category, season, description, image } = req.body;
 
     if (
       !name?.trim() ||
       !category?.trim() ||
+      !season?.trim() ||
       !description?.trim() ||
       !image?.trim()
     ) {
@@ -27,6 +28,7 @@ const createCrop = async (
     const result = await CropServices.createCrop({
       name,
       category,
+      season,
       description,
       image,
       createdBy: res.locals.user.id,
@@ -108,11 +110,12 @@ const updateCrop = async (
       });
     }
 
-    const { name, category, description, image, isActive } = req.body;
+    const { name, category, season, description, image, isActive } = req.body;
 
     if (
       name === undefined &&
       category === undefined &&
+      season === undefined &&
       description === undefined &&
       image === undefined &&
       isActive === undefined
@@ -127,6 +130,7 @@ const updateCrop = async (
     const result = await CropServices.updateCrop(id, {
       name,
       category,
+      season,
       description,
       image,
       isActive,

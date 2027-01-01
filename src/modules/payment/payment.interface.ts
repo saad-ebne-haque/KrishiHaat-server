@@ -9,6 +9,7 @@ export type PaymentStatus =
 
 export interface IPayment {
   orderId: Types.ObjectId;
+  batchId: Types.ObjectId;
   buyerId: string;
   tranId: string;
   amount: number;
@@ -17,5 +18,8 @@ export interface IPayment {
   valId?: string;
   bankTranId?: string;
   cardType?: string;
+  buyerEmail: string;
+  operatorEmail: string;
+  cropName: string;
   paymentGatewayData?: Record<string, unknown>;
 }

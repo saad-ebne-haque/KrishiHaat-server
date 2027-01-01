@@ -52,9 +52,46 @@ const createOrder = async (
 
   const tranId = `KH-${new mongoose.Types.ObjectId().toString()}`;
 
+  const crop = await mongoose.connection
+    .collection("crops")
+    .findOne({ _id: batch.cropId });
+
+  const buyer = await mongoose.connection
+    .collection("user")
+    .findOne(
+      mongoose.Types.ObjectId.isValid(buyerId)
+        ? { _id: new mongoose.Types.ObjectId(buyerId) }
+        : { email: buyerId }
+    );
+
   const orderPayload: IOrder = {
     buyerId,
     batchId: batch._id,
+    batchTitle:
+      typeof batch.title === "string" && batch.title
+        ? batch.title
+        : crop?.name?.toString() || "Harvest batch",
+    cropName:
+      typeof batch.cropName === "string" && batch.cropName
+        ? batch.cropName
+        : crop?.name?.toString() || "Crop",
+    image:
+      typeof batch.image === "string"
+        ? batch.image
+        : crop?.image?.toString() || "",
+    harvestDate: batch.harvestDate,
+    operatorEmail: batch.operatorEmail || "",
+    farmName: batch.farmName || "",
+    buyerName:
+      typeof buyer?.name === "string" ? buyer.name : "",
+    buyerEmail:
+      typeof buyer?.email === "string" ? buyer.email : "",
+    buyerPhone:
+      typeof buyer?.phone === "string" ? buyer.phone : "",
+    deliveryAddress:
+      typeof buyer?.address === "string" ? buyer.address : "",
+    deliveryDistrict:
+      typeof buyer?.district === "string" ? buyer.district : "",
     quantityKg,
     pricePerKg: batch.pricePerKg,
     deliveryCharge: DELIVERY_CHARGE,

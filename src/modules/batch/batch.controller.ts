@@ -12,9 +12,13 @@ const createBatch = async (
   try {
     const {
       cropId,
+      title,
+      image,
+      district,
       totalKg,
       pricePerKg,
       minOrderKg,
+      deliveryCharge,
       harvestDate,
       location,
       description,
@@ -23,6 +27,10 @@ const createBatch = async (
     if (
       typeof cropId !== "string" ||
       !mongoose.Types.ObjectId.isValid(cropId) ||
+      typeof title !== "string" ||
+      !title.trim() ||
+      typeof district !== "string" ||
+      !district.trim() ||
       typeof totalKg !== "number" ||
       !Number.isFinite(totalKg) ||
       totalKg <= 0 ||
@@ -35,6 +43,10 @@ const createBatch = async (
       minOrderKg <= 0 ||
       !Number.isInteger(minOrderKg) ||
       minOrderKg > totalKg ||
+      (deliveryCharge !== undefined &&
+        (typeof deliveryCharge !== "number" ||
+          !Number.isFinite(deliveryCharge) ||
+          deliveryCharge < 0)) ||
       typeof harvestDate !== "string" ||
       !harvestDate.trim() ||
       typeof location !== "string" ||
@@ -61,9 +73,19 @@ const createBatch = async (
 
     const result = await BatchServices.createBatch({
       cropId: new mongoose.Types.ObjectId(cropId),
+      cropName: "",
+      category: "",
+      title: title.trim(),
+      image: typeof image === "string" ? image.trim() : "",
+      district: district.trim(),
+      operatorName: "",
+      operatorEmail: "",
+      farmName: "",
       totalKg,
       pricePerKg,
       minOrderKg,
+      deliveryCharge:
+        typeof deliveryCharge === "number" ? deliveryCharge : 60,
       harvestDate: parsedHarvestDate,
       location: location.trim(),
       description: description.trim(),

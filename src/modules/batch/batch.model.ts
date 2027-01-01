@@ -9,11 +9,19 @@ const batchSchema = new Schema<IBatch>(
       ref: "Crop",
       required: true,
     },
+    cropName: { type: String, required: true, trim: true },
+    category: { type: String, required: true, trim: true },
+    title: { type: String, required: true, trim: true },
+    image: { type: String, default: "" },
+    district: { type: String, required: true, trim: true },
     operatorId: {
       type: String,
       required: true,
       index: true,
     },
+    operatorName: { type: String, required: true, trim: true },
+    operatorEmail: { type: String, required: true, trim: true },
+    farmName: { type: String, required: true, trim: true },
     totalKg: {
       type: Number,
       required: true,
@@ -38,6 +46,12 @@ const batchSchema = new Schema<IBatch>(
       type: Number,
       required: true,
       min: 1,
+    },
+    deliveryCharge: {
+      type: Number,
+      required: true,
+      default: 60,
+      min: 0,
     },
     harvestDate: {
       type: Date,

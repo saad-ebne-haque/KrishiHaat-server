@@ -63,8 +63,36 @@ const createBatch = async (payload: IBatch) => {
     throw new Error("Crop not found or inactive");
   }
 
+  const operator = await mongoose.connection
+    .collection("user")
+    .findOne(
+      payload.operatorId.length === 24
+        ? {
+            $or: [
+              { _id: new mongoose.Types.ObjectId(payload.operatorId) },
+              { email: payload.operatorId },
+            ],
+          }
+        : { email: payload.operatorId }
+    );
+
   return Batch.create({
     ...payload,
+    cropName: crop.name,
+    category: crop.category,
+    image: payload.image || crop.image,
+    operatorName:
+      typeof operator?.name === "string"
+        ? operator.name
+        : "Operator",
+    operatorEmail:
+      typeof operator?.email === "string"
+        ? operator.email
+        : payload.operatorId,
+    farmName:
+      typeof operator?.farmName === "string"
+        ? operator.farmName
+        : "",
     harvestDate,
     availableKg: payload.totalKg,
     soldKg: 0,

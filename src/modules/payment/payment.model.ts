@@ -18,6 +18,12 @@ const paymentSchema = new Schema<IPayment>(
       required: true,
       index: true,
     },
+    batchId: {
+      type: Schema.Types.ObjectId,
+      ref: "Batch",
+      required: true,
+      index: true,
+    },
     tranId: {
       type: String,
       required: true,
@@ -47,6 +53,23 @@ const paymentSchema = new Schema<IPayment>(
     valId: String,
     bankTranId: String,
     cardType: String,
+    buyerEmail: {
+      type: String,
+      required: true,
+      trim: true,
+    },
+    operatorEmail: {
+      type: String,
+      required: true,
+      trim: true,
+      default: "",
+    },
+    cropName: {
+      type: String,
+      required: true,
+      trim: true,
+      default: "",
+    },
     paymentGatewayData: {
       type: Schema.Types.Mixed,
     },

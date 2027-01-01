@@ -14,8 +14,10 @@ const validateBatchNumbers = (
 ) => {
   if (
     !Number.isFinite(totalKg) ||
+    !Number.isInteger(totalKg) ||
     !Number.isFinite(pricePerKg) ||
     !Number.isFinite(minOrderKg) ||
+    !Number.isInteger(minOrderKg) ||
     totalKg <= 0 ||
     totalKg < soldKg ||
     pricePerKg <= 0 ||
@@ -387,13 +389,32 @@ const updateBatchStatus = async (
       }
 
       if (status === "dispatched") {
+        // Confirmed orders move to dispatched.
         await Order.updateMany(
           {
             batchId: batch._id,
             orderStatus: "confirmed",
           },
           {
-            orderStatus: "dispatched",
+            $set: {
+              orderStatus: "dispatched",
+            },
+          },
+          { session }
+        );
+
+        // Pending unpaid orders cannot continue after dispatch.
+        await Order.updateMany(
+          {
+            batchId: batch._id,
+            orderStatus: "pending",
+            paymentStatus: "unpaid",
+          },
+          {
+            $set: {
+              orderStatus: "failed",
+              paymentStatus: "failed",
+            },
           },
           { session }
         );
@@ -406,7 +427,9 @@ const updateBatchStatus = async (
             orderStatus: "dispatched",
           },
           {
-            orderStatus: "delivered",
+            $set: {
+              orderStatus: "delivered",
+            },
           },
           { session }
         );
@@ -420,8 +443,10 @@ const updateBatchStatus = async (
             orderStatus: "confirmed",
           },
           {
-            orderStatus: "cancelled",
-            paymentStatus: "refund_pending",
+            $set: {
+              orderStatus: "cancelled",
+              paymentStatus: "refund_pending",
+            },
           },
           { session }
         );
@@ -434,8 +459,10 @@ const updateBatchStatus = async (
             paymentStatus: "unpaid",
           },
           {
-            orderStatus: "failed",
-            paymentStatus: "failed",
+            $set: {
+              orderStatus: "failed",
+              paymentStatus: "failed",
+            },
           },
           { session }
         );

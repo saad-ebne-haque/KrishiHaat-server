@@ -67,8 +67,17 @@ const createOrder = async (
   return Order.create(orderPayload);
 };
 
-const getBuyerOrders = async (buyerId: string) => {
-  return Order.find({ buyerId })
+const getBuyerOrders = async (
+  buyerId: string,
+  status?: string
+) => {
+  const query: Record<string, unknown> = { buyerId };
+
+  if (status && status !== "all") {
+    query.orderStatus = status;
+  }
+
+  return Order.find(query)
     .populate({
       path: "batchId",
       populate: {

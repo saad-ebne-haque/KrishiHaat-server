@@ -48,8 +48,14 @@ const getBuyerOrders = async (
   next: NextFunction
 ) => {
   try {
+    const status =
+      typeof req.query.status === "string"
+        ? req.query.status
+        : "all";
+
     const result = await OrderServices.getBuyerOrders(
-      res.locals.user.id
+      res.locals.user.id,
+      status
     );
 
     return sendResponse(res, {

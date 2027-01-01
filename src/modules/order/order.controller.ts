@@ -12,14 +12,16 @@ const createOrder = async (
     const { batchId, quantityKg } = req.body;
 
     if (
-      !batchId ||
-      quantityKg === undefined ||
-      quantityKg === null
+      typeof batchId !== "string" ||
+      !batchId.trim() ||
+      typeof quantityKg !== "number" ||
+      !Number.isInteger(quantityKg) ||
+      quantityKg <= 0
     ) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
-        message: "Batch ID and quantity are required",
+        message: "Valid batch ID and positive integer quantity are required",
       });
     }
 
@@ -69,7 +71,7 @@ const getSingleOrder = async (
   try {
     const id = req.params.id;
 
-    if (typeof id !== "string") {
+    if (typeof id !== "string" || !id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,

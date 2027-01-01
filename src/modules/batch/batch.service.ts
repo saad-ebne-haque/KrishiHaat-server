@@ -4,29 +4,63 @@ import Batch from "./batch.model.js";
 import Crop from "../crop/crop.model.js";
 import { IBatch } from "./batch.interface.js";
 import Order from "../order/order.model.js";
+import Payment from "../payment/payment.model.js";
+
+const validateBatchNumbers = (
+  totalKg: number,
+  pricePerKg: number,
+  minOrderKg: number,
+  soldKg = 0
+) => {
+  if (
+    !Number.isFinite(totalKg) ||
+    !Number.isFinite(pricePerKg) ||
+    !Number.isFinite(minOrderKg) ||
+    totalKg <= 0 ||
+    totalKg < soldKg ||
+    pricePerKg <= 0 ||
+    minOrderKg <= 0 ||
+    minOrderKg > totalKg
+  ) {
+    throw new Error("Invalid batch information");
+  }
+};
+
+const validateHarvestDate = (value: Date | string) => {
+  const harvestDate = new Date(value);
+
+  if (
+    Number.isNaN(harvestDate.getTime()) ||
+    harvestDate <= new Date()
+  ) {
+    throw new Error("Harvest date must be a valid future date");
+  }
+
+  return harvestDate;
+};
 
 const createBatch = async (payload: IBatch) => {
+  if (!mongoose.Types.ObjectId.isValid(String(payload.cropId))) {
+    throw new Error("Invalid crop ID");
+  }
+
+  validateBatchNumbers(
+    payload.totalKg,
+    payload.pricePerKg,
+    payload.minOrderKg
+  );
+
+  const harvestDate = validateHarvestDate(payload.harvestDate);
+
   const crop = await Crop.findById(payload.cropId);
 
   if (!crop || !crop.isActive) {
     throw new Error("Crop not found or inactive");
   }
 
-  if (new Date(payload.harvestDate) <= new Date()) {
-    throw new Error("Harvest date must be in the future");
-  }
-
-  if (
-    payload.totalKg <= 0 ||
-    payload.pricePerKg <= 0 ||
-    payload.minOrderKg <= 0 ||
-    payload.minOrderKg > payload.totalKg
-  ) {
-    throw new Error("Invalid batch information");
-  }
-
   return Batch.create({
     ...payload,
+    harvestDate,
     availableKg: payload.totalKg,
     soldKg: 0,
     status: "open",
@@ -34,7 +68,7 @@ const createBatch = async (payload: IBatch) => {
   });
 };
 
-// Public: Only approved and available batches
+// Public: Only approved and available batches.
 const getAllBatches = async () => {
   return Batch.find({
     status: "open",
@@ -45,14 +79,14 @@ const getAllBatches = async () => {
     .sort({ createdAt: -1 });
 };
 
-// Admin: Get all batches
+// Admin: Get all batches.
 const getAllBatchesForAdmin = async () => {
   return Batch.find()
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
 
-// Public: Only admin-approved batches
+// Public: Only admin-approved batch details.
 const getSingleBatch = async (id: string) => {
   if (!mongoose.Types.ObjectId.isValid(id)) {
     throw new Error("Invalid batch ID");
@@ -70,14 +104,14 @@ const getSingleBatch = async (id: string) => {
   return result;
 };
 
-// Operator: Get own batches
+// Operator: Get own batches.
 const getOperatorBatches = async (operatorId: string) => {
   return Batch.find({ operatorId })
     .populate("cropId")
     .sort({ createdAt: -1 });
 };
 
-// Operator: Get own batch details, including pending/rejected
+// Operator: Get own batch details, including pending/rejected.
 const getOperatorBatchDetails = async (
   id: string,
   operatorId: string
@@ -98,6 +132,7 @@ const getOperatorBatchDetails = async (
   return result;
 };
 
+// Operator: Update own open batch.
 const updateBatch = async (
   id: string,
   operatorId: string,
@@ -107,7 +142,10 @@ const updateBatch = async (
     throw new Error("Invalid batch ID");
   }
 
-  const batch = await Batch.findOne({ _id: id, operatorId });
+  const batch = await Batch.findOne({
+    _id: id,
+    operatorId,
+  });
 
   if (!batch) {
     throw new Error("Batch not found");
@@ -121,28 +159,54 @@ const updateBatch = async (
   const pricePerKg = payload.pricePerKg ?? batch.pricePerKg;
   const minOrderKg = payload.minOrderKg ?? batch.minOrderKg;
 
-  if (
-    totalKg <= 0 ||
-    totalKg < batch.soldKg ||
-    pricePerKg <= 0 ||
-    minOrderKg <= 0 ||
-    minOrderKg > totalKg
-  ) {
-    throw new Error("Invalid batch information");
-  }
+  validateBatchNumbers(
+    totalKg,
+    pricePerKg,
+    minOrderKg,
+    batch.soldKg
+  );
+
+  const harvestDate =
+    payload.harvestDate !== undefined
+      ? validateHarvestDate(payload.harvestDate)
+      : batch.harvestDate;
 
   if (
-    payload.harvestDate &&
-    new Date(payload.harvestDate) <= new Date()
+    payload.cropId !== undefined &&
+    !mongoose.Types.ObjectId.isValid(String(payload.cropId))
   ) {
-    throw new Error("Harvest date must be in the future");
+    throw new Error("Invalid crop ID");
   }
 
-  if (payload.cropId) {
+  if (payload.cropId !== undefined) {
     const crop = await Crop.findById(payload.cropId);
 
     if (!crop || !crop.isActive) {
       throw new Error("Crop not found or inactive");
+    }
+  }
+
+  // Prevent editing while a gateway payment is in progress.
+  const pendingOrders = await Order.find({
+    batchId: batch._id,
+    orderStatus: "pending",
+    paymentStatus: "unpaid",
+  }).select("_id");
+
+  const pendingOrderIds = pendingOrders.map(
+    (order) => order._id
+  );
+
+  if (pendingOrderIds.length > 0) {
+    const activePayment = await Payment.exists({
+      orderId: { $in: pendingOrderIds },
+      status: "PENDING",
+    });
+
+    if (activePayment) {
+      throw new Error(
+        "Cannot edit this batch while a payment is being processed"
+      );
     }
   }
 
@@ -151,21 +215,46 @@ const updateBatch = async (
     batch.availableKg = totalKg - batch.soldKg;
   }
 
-  if (payload.cropId !== undefined) batch.cropId = payload.cropId;
-  if (payload.pricePerKg !== undefined) batch.pricePerKg = pricePerKg;
-  if (payload.minOrderKg !== undefined) batch.minOrderKg = minOrderKg;
-
-  if (payload.harvestDate !== undefined) {
-    batch.harvestDate = payload.harvestDate;
+  if (payload.cropId !== undefined) {
+    batch.cropId = payload.cropId;
   }
 
-  if (payload.location !== undefined) batch.location = payload.location;
+  if (payload.pricePerKg !== undefined) {
+    batch.pricePerKg = pricePerKg;
+  }
+
+  if (payload.minOrderKg !== undefined) {
+    batch.minOrderKg = minOrderKg;
+  }
+
+  if (payload.harvestDate !== undefined) {
+    batch.harvestDate = harvestDate;
+  }
+
+  if (payload.location !== undefined) {
+    batch.location = payload.location;
+  }
 
   if (payload.description !== undefined) {
     batch.description = payload.description;
   }
 
-  // Every operator edit requires fresh admin approval.
+  // Invalidate old unpaid orders to prevent stale prices.
+  if (pendingOrderIds.length > 0) {
+    await Order.updateMany(
+      {
+        _id: { $in: pendingOrderIds },
+        orderStatus: "pending",
+        paymentStatus: "unpaid",
+      },
+      {
+        orderStatus: "cancelled",
+        paymentStatus: "failed",
+      }
+    );
+  }
+
+  // Every edit requires fresh admin approval.
   batch.approvalStatus = "pending";
 
   await batch.save();
@@ -173,75 +262,140 @@ const updateBatch = async (
   return batch;
 };
 
+// Operator: Update batch status.
 const updateBatchStatus = async (
   id: string,
   operatorId: string,
   status: "dispatched" | "delivered" | "cancelled"
 ) => {
-  const batch = await Batch.findOne({ _id: id, operatorId });
-
-  if (!batch) {
-    throw new Error("Batch not found");
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error("Invalid batch ID");
   }
 
-  if (batch.approvalStatus !== "approved") {
-    throw new Error("Batch must be approved by admin first");
-  }
+  const session = await mongoose.startSession();
 
-  const allowedTransitions: Record<string, string[]> = {
-    open: ["dispatched", "cancelled"],
-    dispatched: ["delivered"],
-  };
+  let updatedBatch = null;
 
-  if (!allowedTransitions[batch.status]?.includes(status)) {
-    throw new Error("Invalid batch status transition");
-  }
+  try {
+    await session.withTransaction(async () => {
+      const batch = await Batch.findOne({
+        _id: id,
+        operatorId,
+      }).session(session);
 
-  batch.status = status;
-  await batch.save();
-
-  if (status === "dispatched") {
-    await Order.updateMany(
-      {
-        batchId: batch._id,
-        orderStatus: "confirmed",
-      },
-      {
-        orderStatus: "dispatched",
+      if (!batch) {
+        throw new Error("Batch not found");
       }
-    );
-  }
 
-  if (status === "delivered") {
-    await Order.updateMany(
-      {
-        batchId: batch._id,
-        orderStatus: "dispatched",
-      },
-      {
-        orderStatus: "delivered",
+      if (batch.approvalStatus !== "approved") {
+        throw new Error("Batch must be approved by admin first");
       }
-    );
-  }
 
-  if (status === "cancelled") {
-    await Order.updateMany(
-      {
-        batchId: batch._id,
-        orderStatus: "confirmed",
-      },
-      {
-        orderStatus: "cancelled",
-        paymentStatus: "refund_pending",
+      const allowedTransitions: Record<string, string[]> = {
+        open: ["dispatched", "cancelled"],
+        dispatched: ["delivered"],
+      };
+
+      if (!allowedTransitions[batch.status]?.includes(status)) {
+        throw new Error("Invalid batch status transition");
       }
-    );
+
+      // Atomically update batch status.
+      updatedBatch = await Batch.findOneAndUpdate(
+        {
+          _id: batch._id,
+          operatorId,
+          status: batch.status,
+          approvalStatus: "approved",
+        },
+        {
+          status,
+        },
+        {
+          new: true,
+          session,
+        }
+      );
+
+      if (!updatedBatch) {
+        throw new Error("Batch status was changed by another request");
+      }
+
+      if (status === "dispatched") {
+        await Order.updateMany(
+          {
+            batchId: batch._id,
+            orderStatus: "confirmed",
+          },
+          {
+            orderStatus: "dispatched",
+          },
+          { session }
+        );
+      }
+
+      if (status === "delivered") {
+        await Order.updateMany(
+          {
+            batchId: batch._id,
+            orderStatus: "dispatched",
+          },
+          {
+            orderStatus: "delivered",
+          },
+          { session }
+        );
+      }
+
+      if (status === "cancelled") {
+        // Confirmed orders require refunds.
+        await Order.updateMany(
+          {
+            batchId: batch._id,
+            orderStatus: "confirmed",
+          },
+          {
+            orderStatus: "cancelled",
+            paymentStatus: "refund_pending",
+          },
+          { session }
+        );
+
+        // Unpaid pending orders cannot continue after cancellation.
+        await Order.updateMany(
+          {
+            batchId: batch._id,
+            orderStatus: "pending",
+            paymentStatus: "unpaid",
+          },
+          {
+            orderStatus: "failed",
+            paymentStatus: "failed",
+          },
+          { session }
+        );
+      }
+    });
+  } finally {
+    await session.endSession();
   }
 
-  return batch;
+  return updatedBatch;
 };
 
-const deleteBatch = async (id: string, operatorId: string) => {
-  const batch = await Batch.findOne({ _id: id, operatorId });
+// Operator: Delete own batch.
+const deleteBatch = async (
+  id: string,
+  operatorId: string
+) => {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new Error("Invalid batch ID");
+  }
+
+  const batch = await Batch.findOne({
+    _id: id,
+    operatorId,
+  });
 
   if (!batch) {
     throw new Error("Batch not found");
@@ -251,15 +405,15 @@ const deleteBatch = async (id: string, operatorId: string) => {
     throw new Error("Only open batches can be deleted");
   }
 
+  // Preserve order and payment history.
   const existingOrders = await Order.exists({
     batchId: batch._id,
-    orderStatus: {
-      $in: ["confirmed", "dispatched", "delivered"],
-    },
   });
 
   if (existingOrders) {
-    throw new Error("Cannot delete a batch with confirmed orders");
+    throw new Error(
+      "Cannot delete a batch with existing orders"
+    );
   }
 
   await batch.deleteOne();

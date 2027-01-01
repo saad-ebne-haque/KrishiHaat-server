@@ -6,7 +6,7 @@ import roleMiddleware from "../../middlewares/role.middleware.js";
 
 const router = Router();
 
-// Buyer: Initialize payment
+// Buyer: Initiate payment
 router.post(
   "/initiate",
   authMiddleware,
@@ -18,11 +18,17 @@ router.post(
 router.post("/success", PaymentControllers.successPayment);
 router.post("/fail", PaymentControllers.failedPayment);
 router.post("/cancel", PaymentControllers.cancelledPayment);
-
-// SSLCommerz IPN
 router.post("/ipn", PaymentControllers.ipnPayment);
 
-// Admin: Get all transactions
+// Buyer: Own payment history
+router.get(
+  "/my-payments",
+  authMiddleware,
+  roleMiddleware("user"),
+  PaymentControllers.getBuyerPayments
+);
+
+// Admin: All transactions
 router.get(
   "/admin/all",
   authMiddleware,

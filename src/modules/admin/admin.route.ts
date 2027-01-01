@@ -9,9 +9,12 @@ const router = Router();
 router.use(authMiddleware, roleMiddleware("admin"));
 
 // Dashboard analytics
-router.get(
-  "/stats",
-  AdminControllers.getDashboardStats
-);
+router.get("/stats", AdminControllers.getDashboardStats);
+
+// User management
+router.get("/users", AdminControllers.getAllUsers);
+
+// Verify operator
+router.patch("/users/:id/verify", AdminControllers.verifyOperator);
 
 export default router;

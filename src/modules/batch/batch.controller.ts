@@ -25,10 +25,16 @@ const createBatch = async (
       !mongoose.Types.ObjectId.isValid(cropId) ||
       typeof totalKg !== "number" ||
       !Number.isFinite(totalKg) ||
+      totalKg <= 0 ||
+      !Number.isInteger(totalKg) ||
       typeof pricePerKg !== "number" ||
       !Number.isFinite(pricePerKg) ||
+      pricePerKg <= 0 ||
       typeof minOrderKg !== "number" ||
       !Number.isFinite(minOrderKg) ||
+      minOrderKg <= 0 ||
+      !Number.isInteger(minOrderKg) ||
+      minOrderKg > totalKg ||
       typeof harvestDate !== "string" ||
       !harvestDate.trim() ||
       typeof location !== "string" ||
@@ -217,6 +223,18 @@ const updateBatch = async (
         statusCode: 400,
         success: false,
         message: "Invalid batch ID",
+      });
+    }
+
+    if (
+      !req.body ||
+      typeof req.body !== "object" ||
+      Object.keys(req.body).length === 0
+    ) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "At least one field is required to update batch",
       });
     }
 

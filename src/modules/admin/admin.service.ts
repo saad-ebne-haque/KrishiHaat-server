@@ -82,6 +82,7 @@ const getDashboardStats = async () => {
   };
 };
 
+// Admin: Get all users.
 const getAllUsers = async () => {
   const userCollection = mongoose.connection.collection("user");
 
@@ -102,6 +103,7 @@ const getAllUsers = async () => {
     .toArray();
 };
 
+// Admin: Verify operator.
 const verifyOperator = async (userId: string) => {
   if (!mongoose.Types.ObjectId.isValid(userId)) {
     throw new Error("Invalid user ID");
@@ -131,7 +133,7 @@ const verifyOperator = async (userId: string) => {
   return result;
 };
 
-// Admin: Get pending batches, including legacy records
+// Admin: Get pending batches, including legacy records.
 const getPendingBatches = async () => {
   return Batch.find({
     status: "open",
@@ -144,16 +146,49 @@ const getPendingBatches = async () => {
     .sort({ createdAt: -1 });
 };
 
-// Admin: Approve a pending batch
+// Admin: Approve a pending batch.
 const approveBatch = async (batchId: string) => {
   if (!mongoose.Types.ObjectId.isValid(batchId)) {
     throw new Error("Invalid batch ID");
   }
 
+  const batch = await Batch.findOne({
+    _id: batchId,
+    status: "open",
+    $or: [
+      { approvalStatus: "pending" },
+      { approvalStatus: { $exists: false } },
+    ],
+  });
+
+  if (!batch) {
+    throw new Error("Pending batch not found or already reviewed");
+  }
+
+  const crop = await Crop.findById(batch.cropId);
+
+  if (!crop || !crop.isActive) {
+    throw new Error("Cannot approve batch: crop is inactive or unavailable");
+  }
+
+  if (
+    !batch.harvestDate ||
+    new Date(batch.harvestDate) <= new Date()
+  ) {
+    throw new Error("Cannot approve batch: harvest date has passed");
+  }
+
+  if (batch.availableKg <= 0) {
+    throw new Error("Cannot approve batch without available stock");
+  }
+
+  // Atomic approval prevents duplicate review actions.
   const result = await Batch.findOneAndUpdate(
     {
       _id: batchId,
       status: "open",
+      harvestDate: { $gt: new Date() },
+      availableKg: { $gt: 0 },
       $or: [
         { approvalStatus: "pending" },
         { approvalStatus: { $exists: false } },
@@ -171,13 +206,13 @@ const approveBatch = async (batchId: string) => {
   ).populate("cropId");
 
   if (!result) {
-    throw new Error("Pending batch not found or already reviewed");
+    throw new Error("Batch could not be approved. Please review it again.");
   }
 
   return result;
 };
 
-// Admin: Reject a pending batch
+// Admin: Reject a pending batch.
 const rejectBatch = async (batchId: string) => {
   if (!mongoose.Types.ObjectId.isValid(batchId)) {
     throw new Error("Invalid batch ID");

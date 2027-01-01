@@ -202,6 +202,13 @@ const updateBatch = async (
         throw new Error("Only open batches can be updated");
       }
 
+      // Prevent editing after confirmed orders exist.
+      if (batch.soldKg > 0) {
+        throw new Error(
+          "Cannot edit a batch after orders have been confirmed"
+        );
+      }
+
       const totalKg = payload.totalKg ?? batch.totalKg;
       const pricePerKg = payload.pricePerKg ?? batch.pricePerKg;
       const minOrderKg = payload.minOrderKg ?? batch.minOrderKg;

@@ -105,7 +105,7 @@ const getOperatorBuyers = async (operatorId: string) => {
 
   const batchIds = batches.map((batch) => batch._id);
 
-  return Order.find({
+  const orders = await Order.find({
     batchId: { $in: batchIds },
   })
     .populate({
@@ -115,6 +115,41 @@ const getOperatorBuyers = async (operatorId: string) => {
       },
     })
     .sort({ createdAt: -1 });
+
+  // Get buyer information from Better Auth user collection
+  const buyerIds = [
+    ...new Set(orders.map((order) => order.buyerId)),
+  ].filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+  const buyerObjectIds = buyerIds.map(
+    (id) => new mongoose.Types.ObjectId(id)
+  );
+
+  const users = await mongoose.connection
+    .collection("user")
+    .find(
+      { _id: { $in: buyerObjectIds } },
+      { projection: { name: 1, email: 1 } }
+    )
+    .toArray();
+
+  const buyerMap = new Map(
+    users.map((user) => [
+      user._id.toString(),
+      {
+        name: user.name,
+        email: user.email,
+      },
+    ])
+  );
+
+  return orders.map((order) => ({
+    ...order.toObject(),
+    buyer: buyerMap.get(order.buyerId) || {
+      name: "Unknown buyer",
+      email: "",
+    },
+  }));
 };
 
 export const OrderServices = {

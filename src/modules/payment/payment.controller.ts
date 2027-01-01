@@ -6,6 +6,7 @@ import sendResponse from "../../utils/sendResponse.js";
 const getClientUrl = () =>
   (process.env.CLIENT_URL || "http://localhost:3000").replace(/\/+$/, "");
 
+// Initiate payment
 const initiatePayment = async (req: Request, res: Response) => {
   try {
     const { orderId } = req.body;
@@ -48,17 +49,26 @@ const successPayment = async (req: Request, res: Response) => {
   try {
     const result = await PaymentServices.validatePayment(req.body);
 
-    if (
-      !result ||
-      result.orderStatus !== "confirmed" ||
-      result.paymentStatus !== "paid"
-    ) {
+    if (!result) {
       return res.redirect(`${getClientUrl()}/payment/fail`);
     }
 
-    return res.redirect(
-      `${getClientUrl()}/payment/success?orderId=${encodeURIComponent(String(result._id))}`
-    );
+    if (
+      result.paymentStatus === "paid" &&
+      result.orderStatus === "confirmed"
+    ) {
+      return res.redirect(
+        `${getClientUrl()}/payment/success?orderId=${encodeURIComponent(String(result._id))}`
+      );
+    }
+
+    if (result.paymentStatus === "refund_pending") {
+      return res.redirect(
+        `${getClientUrl()}/payment/success?status=refund_pending&orderId=${encodeURIComponent(String(result._id))}`
+      );
+    }
+
+    return res.redirect(`${getClientUrl()}/payment/fail`);
   } catch (error) {
     console.error("Payment success error:", error);
     return res.redirect(`${getClientUrl()}/payment/fail`);

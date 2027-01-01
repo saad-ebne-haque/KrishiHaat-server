@@ -33,7 +33,7 @@ const updateUserRole = async (
 
     if (
       typeof id !== "string" ||
-      !["user", "operator", "admin"].includes(role)
+      !["user", "operator"].includes(role)
     ) {
       return sendResponse(res, {
         statusCode: 400,
@@ -50,7 +50,10 @@ const updateUserRole = async (
       });
     }
 
-    const result = await UserServices.updateUserRole(id, role);
+    const result = await UserServices.updateUserRole(
+      id,
+      role as "user" | "operator"
+    );
 
     return sendResponse(res, {
       statusCode: 200,

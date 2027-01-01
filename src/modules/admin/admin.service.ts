@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 
 import Crop from "../crop/crop.model.js";
@@ -73,6 +72,57 @@ const getDashboardStats = async () => {
   };
 };
 
+const getAllUsers = async () => {
+  const userCollection = mongoose.connection.collection("user");
+
+  return userCollection
+    .find(
+      {},
+      {
+        projection: {
+          name: 1,
+          email: 1,
+          role: 1,
+          isVerified: 1,
+          createdAt: 1,
+        },
+      }
+    )
+    .sort({ createdAt: -1 })
+    .toArray();
+};
+
+const verifyOperator = async (userId: string) => {
+  if (!mongoose.Types.ObjectId.isValid(userId)) {
+    throw new Error("Invalid user ID");
+  }
+
+  const userCollection = mongoose.connection.collection("user");
+
+  const result = await userCollection.findOneAndUpdate(
+    {
+      _id: new mongoose.Types.ObjectId(userId),
+      role: "operator",
+    },
+    {
+      $set: {
+        isVerified: true,
+      },
+    },
+    {
+      returnDocument: "after",
+    }
+  );
+
+  if (!result) {
+    throw new Error("Operator not found");
+  }
+
+  return result;
+};
+
 export const AdminServices = {
   getDashboardStats,
+  getAllUsers,
+  verifyOperator,
 };

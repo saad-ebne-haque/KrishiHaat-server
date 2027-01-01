@@ -4,8 +4,6 @@ import Batch from "../batch/batch.model.js";
 import Order from "./order.model.js";
 import { IOrder } from "./order.interface.js";
 
-const DELIVERY_CHARGE = 60;
-
 const createOrder = async (
   buyerId: string,
   batchId: string,
@@ -47,8 +45,13 @@ const createOrder = async (
     throw new Error("Requested quantity is not available");
   }
 
+  const deliveryCharge =
+    typeof batch.deliveryCharge === "number"
+      ? batch.deliveryCharge
+      : 60;
+
   const totalAmount =
-    quantityKg * batch.pricePerKg + DELIVERY_CHARGE;
+    quantityKg * batch.pricePerKg + deliveryCharge;
 
   const tranId = `KH-${new mongoose.Types.ObjectId().toString()}`;
 
@@ -94,7 +97,7 @@ const createOrder = async (
       typeof buyer?.district === "string" ? buyer.district : "",
     quantityKg,
     pricePerKg: batch.pricePerKg,
-    deliveryCharge: DELIVERY_CHARGE,
+    deliveryCharge,
     totalAmount,
     tranId,
     orderStatus: "pending",

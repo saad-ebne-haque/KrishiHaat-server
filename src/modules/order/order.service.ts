@@ -199,10 +199,104 @@ const getBuyerDashboardStats = async (buyerId: string) => {
   };
 };
 
+const getOperatorBatchOrders = async (
+  operatorId: string,
+  batchId: string
+) => {
+  if (!mongoose.Types.ObjectId.isValid(batchId)) {
+    throw new Error("Invalid batch ID");
+  }
+
+  const batch = await Batch.findOne({
+    _id: batchId,
+    operatorId,
+  }).populate("cropId");
+
+  if (!batch) {
+    throw new Error("Batch not found");
+  }
+
+  const orders = await Order.find({ batchId: batch._id })
+    .sort({ createdAt: -1 });
+
+  const buyerIds = [
+    ...new Set(orders.map((order) => order.buyerId)),
+  ].filter((id) => mongoose.Types.ObjectId.isValid(id));
+
+  const users = await mongoose.connection
+    .collection("user")
+    .find(
+      {
+        _id: {
+          $in: buyerIds.map(
+            (id) => new mongoose.Types.ObjectId(id)
+          ),
+        },
+      },
+      {
+        projection: {
+          name: 1,
+          email: 1,
+          phone: 1,
+          district: 1,
+          address: 1,
+        },
+      }
+    )
+    .toArray();
+
+  const buyerMap = new Map(
+    users.map((user) => [
+      user._id.toString(),
+      {
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        district: user.district,
+        address: user.address,
+      },
+    ])
+  );
+
+  const buyerOrders = orders.map((order) => ({
+    ...order.toObject(),
+    buyer: buyerMap.get(order.buyerId) || {
+      name: "Unknown buyer",
+      email: "",
+      phone: "",
+      district: "",
+      address: "",
+    },
+  }));
+
+  const summary = buyerOrders.reduce(
+    (result, order) => {
+      result.totalOrders += 1;
+      result.totalKgSold += order.quantityKg;
+      result.revenue +=
+        order.paymentStatus === "paid" ? order.totalAmount : 0;
+      return result;
+    },
+    {
+      totalOrders: 0,
+      totalKgSold: 0,
+      kgLeft: batch.availableKg,
+      revenue: 0,
+    }
+  );
+
+  return {
+    batch,
+    summary,
+    orders: buyerOrders,
+  };
+};
+
 export const OrderServices = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
   getOperatorBuyers,
   getBuyerDashboardStats,
+  getOperatorBatchOrders,
 };

@@ -39,6 +39,13 @@ router.get(
   OrderControllers.getOperatorBuyers
 );
 
+router.get(
+  "/operator/batch/:id",
+  verifyToken,
+  verifyOperator,
+  OrderControllers.getOperatorBatchOrders
+);
+
 // Buyer: View single order
 router.get(
   "/:id",

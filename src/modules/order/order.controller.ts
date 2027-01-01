@@ -138,10 +138,43 @@ const getBuyerDashboardStats = async (
   }
 };
 
+const getOperatorBatchOrders = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !id.trim()) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid batch ID",
+      });
+    }
+
+    const result = await OrderServices.getOperatorBatchOrders(
+      res.locals.user.id,
+      id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Batch orders retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const OrderControllers = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
   getOperatorBuyers,
   getBuyerDashboardStats,
+  getOperatorBatchOrders,
 };

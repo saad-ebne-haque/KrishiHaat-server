@@ -298,12 +298,17 @@ const validatePayment = async (
     throw new Error("SSLCommerz payment validation failed");
   }
 
+  const validatedAmount = Number(validation.amount);
+  const storeAmount = Number(validation.store_amount);
+
   // Validate all important gateway transaction information.
   if (
     validation.tran_id !== payment.tranId ||
-    Number(validation.amount) !== payment.amount ||
-    Number(validation.store_amount) <= 0 ||
-    Number(validation.store_amount) > payment.amount ||
+    !Number.isFinite(validatedAmount) ||
+    validatedAmount !== payment.amount ||
+    !Number.isFinite(storeAmount) ||
+    storeAmount <= 0 ||
+    storeAmount > payment.amount ||
     validation.currency !== "BDT" ||
     validation.currency_type !== "BDT" ||
     validation.val_id !== valId

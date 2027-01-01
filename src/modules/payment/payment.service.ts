@@ -151,6 +151,36 @@ const initiatePayment = async (
     value_a: order._id.toString(),
   };
 
+  // Reset failed order before exposing the gateway URL.
+  const isRetry = order.orderStatus === "failed";
+
+  if (isRetry) {
+    const updatedOrder = await Order.findOneAndUpdate(
+      {
+        _id: order._id,
+        buyerId,
+        orderStatus: "failed",
+        paymentStatus: "failed",
+      },
+      {
+        orderStatus: "pending",
+        paymentStatus: "unpaid",
+      },
+      {
+        returnDocument: "after",
+      }
+    );
+
+    if (!updatedOrder) {
+      await Payment.findOneAndUpdate(
+        { _id: payment._id, status: "PENDING" },
+        { status: "FAILED" }
+      );
+
+      throw new Error("Unable to reset order for payment retry");
+    }
+  }
+
   try {
     const response = await axios.post(
       `${paymentUrl}/gwprocess/v4/api.php`,
@@ -172,29 +202,6 @@ const initiatePayment = async (
       );
     }
 
-    // Reset failed order only after gateway initialization succeeds.
-    if (order.orderStatus === "failed") {
-      const updatedOrder = await Order.findOneAndUpdate(
-        {
-          _id: order._id,
-          buyerId,
-          orderStatus: "failed",
-          paymentStatus: "failed",
-        },
-        {
-          orderStatus: "pending",
-          paymentStatus: "unpaid",
-        },
-        {
-          returnDocument: "after",
-        }
-      );
-
-      if (!updatedOrder) {
-        throw new Error("Unable to reset order for payment retry");
-      }
-    }
-
     return {
       paymentUrl: response.data.GatewayPageURL,
       paymentId: payment._id,
@@ -210,6 +217,21 @@ const initiatePayment = async (
         status: "FAILED",
       }
     );
+
+    // Restore the failed order if gateway initialization fails.
+    if (isRetry) {
+      await Order.findOneAndUpdate(
+        {
+          _id: order._id,
+          orderStatus: "pending",
+          paymentStatus: "unpaid",
+        },
+        {
+          orderStatus: "failed",
+          paymentStatus: "failed",
+        }
+      );
+    }
 
     throw error;
   }
@@ -272,9 +294,7 @@ const validatePayment = async (
 
   const validation = validationResponse.data;
 
-  if (
-    !["VALID", "VALIDATED"].includes(validation.status)
-  ) {
+  if (!["VALID", "VALIDATED"].includes(validation.status)) {
     throw new Error("SSLCommerz payment validation failed");
   }
 
@@ -402,7 +422,7 @@ const validatePayment = async (
         }
       }
 
-      // Gateway received the money, but the order cannot be fulfilled.
+      // Payment received, but order cannot be fulfilled.
       // Keep the successful payment record and mark refund as pending.
       await Order.findByIdAndUpdate(
         currentOrder._id,

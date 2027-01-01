@@ -109,10 +109,7 @@ const ipnPayment = async (req: Request, res: Response) => {
     if (status === "VALID") {
       await PaymentServices.validatePayment(req.body);
     } else if (status === "FAILED" || status === "CANCELLED") {
-      await PaymentServices.handleFailedPayment(
-        tran_id,
-        status
-      );
+      await PaymentServices.handleFailedPayment(tran_id, status);
     }
 
     return sendResponse(res, {
@@ -154,6 +151,28 @@ const getAllPayments = async (
   }
 };
 
+// Buyer: Get own payment transactions
+const getBuyerPayments = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await PaymentServices.getBuyerPayments(
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Payment history retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const PaymentControllers = {
   initiatePayment,
   successPayment,
@@ -161,4 +180,5 @@ export const PaymentControllers = {
   cancelledPayment,
   ipnPayment,
   getAllPayments,
+  getBuyerPayments,
 };

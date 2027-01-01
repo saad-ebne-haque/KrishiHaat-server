@@ -92,7 +92,29 @@ const getAllBatches = async (
   next: NextFunction
 ) => {
   try {
-    const result = await BatchServices.getAllBatches();
+    const search =
+      typeof req.query.search === "string"
+        ? req.query.search
+        : undefined;
+    const category =
+      typeof req.query.category === "string"
+        ? req.query.category
+        : undefined;
+    const district =
+      typeof req.query.district === "string"
+        ? req.query.district
+        : undefined;
+    const sort =
+      typeof req.query.sort === "string"
+        ? req.query.sort
+        : undefined;
+
+    const result = await BatchServices.getAllBatches({
+      search,
+      category,
+      district,
+      sort,
+    });
 
     return sendResponse(res, {
       statusCode: 200,

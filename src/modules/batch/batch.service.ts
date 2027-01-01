@@ -6,6 +6,9 @@ import { IBatch } from "./batch.interface.js";
 import Order from "../order/order.model.js";
 import Payment from "../payment/payment.model.js";
 
+const escapeRegex = (value: string) =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 const validateBatchNumbers = (
   totalKg: number,
   pricePerKg: number,
@@ -70,15 +73,68 @@ const createBatch = async (payload: IBatch) => {
   });
 };
 
-// Public: Only approved and available batches.
-const getAllBatches = async () => {
-  return Batch.find({
+// Public: Server-side search, filter and sort for approved batches.
+const getAllBatches = async (query: {
+  search?: string;
+  category?: string;
+  district?: string;
+  sort?: string;
+}) => {
+  const baseQuery: Record<string, unknown> = {
     status: "open",
     approvalStatus: "approved",
     availableKg: { $gt: 0 },
-  })
+  };
+
+  if (query.category?.trim()) {
+    const crops = await Crop.find({
+      category: { $regex: `^${escapeRegex(query.category.trim())}$`, $options: "i" },
+      isActive: true,
+    }).select("_id");
+
+    baseQuery.cropId = {
+      $in: crops.map((crop) => crop._id),
+    };
+  }
+
+  if (query.district?.trim()) {
+    baseQuery.location = {
+      $regex: escapeRegex(query.district.trim()),
+      $options: "i",
+    };
+  }
+
+  if (query.search?.trim()) {
+    const search = escapeRegex(query.search.trim());
+    const crops = await Crop.find({
+      $or: [
+        { name: { $regex: search, $options: "i" } },
+        { category: { $regex: search, $options: "i" } },
+      ],
+      isActive: true,
+    }).select("_id");
+
+    baseQuery.$or = [
+      { description: { $regex: search, $options: "i" } },
+      { location: { $regex: search, $options: "i" } },
+      { cropId: { $in: crops.map((crop) => crop._id) } },
+    ];
+  }
+
+  const sortBy: Record<string, 1 | -1> =
+    query.sort === "price-asc"
+      ? { pricePerKg: 1, createdAt: -1 }
+      : query.sort === "price-desc"
+        ? { pricePerKg: -1, createdAt: -1 }
+        : query.sort === "harvest-soon"
+          ? { harvestDate: 1, createdAt: -1 }
+          : { createdAt: -1 };
+
+  const batches = await Batch.find(baseQuery)
     .populate("cropId")
-    .sort({ createdAt: -1 });
+    .sort(sortBy);
+
+  return batches;
 };
 
 // Admin: Get all batches.

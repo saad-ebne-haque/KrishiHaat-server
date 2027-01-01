@@ -156,9 +156,53 @@ const getOperatorBuyers = async (operatorId: string) => {
   }));
 };
 
+const getBuyerDashboardStats = async (buyerId: string) => {
+  const [stats] = await Order.aggregate([
+    { $match: { buyerId } },
+    {
+      $group: {
+        _id: null,
+        totalOrders: { $sum: 1 },
+        activeOrders: {
+          $sum: {
+            $cond: [
+              {
+                $in: [
+                  "$orderStatus",
+                  ["confirmed", "dispatched"],
+                ],
+              },
+              1,
+              0,
+            ],
+          },
+        },
+        totalKgPurchased: { $sum: "$quantityKg" },
+        totalSpent: {
+          $sum: {
+            $cond: [
+              { $eq: ["$paymentStatus", "paid"] },
+              "$totalAmount",
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  return {
+    totalOrders: stats?.totalOrders || 0,
+    activeOrders: stats?.activeOrders || 0,
+    totalKgPurchased: stats?.totalKgPurchased || 0,
+    totalSpent: stats?.totalSpent || 0,
+  };
+};
+
 export const OrderServices = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
   getOperatorBuyers,
+  getBuyerDashboardStats,
 };

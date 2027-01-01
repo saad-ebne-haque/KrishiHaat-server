@@ -358,6 +358,27 @@ const deleteBatch = async (
   }
 };
 
+const getOperatorDashboardStats = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await BatchServices.getOperatorDashboardStats(
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Operator dashboard statistics retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const BatchControllers = {
   createBatch,
   getAllBatches,
@@ -368,4 +389,5 @@ export const BatchControllers = {
   updateBatch,
   updateBatchStatus,
   deleteBatch,
+  getOperatorDashboardStats,
 };

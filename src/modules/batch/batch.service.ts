@@ -585,6 +585,65 @@ const deleteBatch = async (
   return batch;
 };
 
+const getOperatorDashboardStats = async (operatorId: string) => {
+  const [batchStats] = await Batch.aggregate([
+    {
+      $match: {
+        operatorId,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        totalBatches: { $sum: 1 },
+        openBatches: {
+          $sum: {
+            $cond: [{ $eq: ["$status", "open"] }, 1, 0],
+          },
+        },
+        totalKgSold: { $sum: "$soldKg" },
+      },
+    },
+  ]);
+
+  const paidOrders = await Order.aggregate([
+    {
+      $match: {
+        paymentStatus: "paid",
+      },
+    },
+    {
+      $lookup: {
+        from: "batches",
+        localField: "batchId",
+        foreignField: "_id",
+        as: "batch",
+      },
+    },
+    { $unwind: "$batch" },
+    {
+      $match: {
+        "batch.operatorId": operatorId,
+      },
+    },
+    {
+      $group: {
+        _id: null,
+        totalRevenue: { $sum: "$totalAmount" },
+        paidOrders: { $sum: 1 },
+      },
+    },
+  ]);
+
+  return {
+    totalBatches: batchStats?.totalBatches || 0,
+    openBatches: batchStats?.openBatches || 0,
+    totalKgSold: batchStats?.totalKgSold || 0,
+    totalRevenue: paidOrders[0]?.totalRevenue || 0,
+    paidOrders: paidOrders[0]?.paidOrders || 0,
+  };
+};
+
 export const BatchServices = {
   createBatch,
   getAllBatches,
@@ -595,4 +654,5 @@ export const BatchServices = {
   updateBatch,
   updateBatchStatus,
   deleteBatch,
+  getOperatorDashboardStats,
 };

@@ -37,6 +37,13 @@ router.get(
 );
 
 router.get(
+  "/operator/dashboard/stats",
+  verifyToken,
+  verifyOperator,
+  BatchControllers.getOperatorDashboardStats
+);
+
+router.get(
   "/operator/my-batches/:id",
   verifyToken,
   verifyOperator,

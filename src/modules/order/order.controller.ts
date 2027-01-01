@@ -117,9 +117,31 @@ const getOperatorBuyers = async (
   }
 };
 
+const getBuyerDashboardStats = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+) => {
+  try {
+    const result = await OrderServices.getBuyerDashboardStats(
+      res.locals.user.id
+    );
+
+    return sendResponse(res, {
+      statusCode: 200,
+      success: true,
+      message: "Buyer dashboard statistics retrieved successfully",
+      data: result,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
 export const OrderControllers = {
   createOrder,
   getBuyerOrders,
   getSingleOrder,
   getOperatorBuyers,
+  getBuyerDashboardStats,
 };

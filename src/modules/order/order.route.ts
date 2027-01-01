@@ -24,6 +24,13 @@ router.get(
   OrderControllers.getBuyerOrders
 );
 
+router.get(
+  "/dashboard/stats",
+  verifyToken,
+  verifyUser,
+  OrderControllers.getBuyerDashboardStats
+);
+
 // Operator: View buyers and their orders
 router.get(
   "/operator/buyers",

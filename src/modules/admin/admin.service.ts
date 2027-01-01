@@ -12,6 +12,7 @@ const getDashboardStats = async () => {
   const [
     totalUsers,
     totalOperators,
+    pendingOperators,
     totalCrops,
     totalBatches,
     openBatches,
@@ -23,9 +24,15 @@ const getDashboardStats = async () => {
     successfulPayments,
     failedPayments,
     revenueResult,
+    monthlyOrders,
+    categoryRevenue,
   ] = await Promise.all([
     userCollection.countDocuments(),
     userCollection.countDocuments({ role: "operator" }),
+    userCollection.countDocuments({
+      role: "operator",
+      isVerified: false,
+    }),
     Crop.countDocuments(),
     Batch.countDocuments(),
     Batch.countDocuments({ status: "open" }),
@@ -53,12 +60,62 @@ const getDashboardStats = async () => {
         },
       },
     ]),
+    Order.aggregate([
+      {
+        $match: {
+          createdAt: {
+            $gte: new Date(
+              new Date().getFullYear(),
+              0,
+              1
+            ),
+          },
+        },
+      },
+      {
+        $group: {
+          _id: { $month: "$createdAt" },
+          orders: { $sum: 1 },
+        },
+      },
+      { $sort: { "_id": 1 } },
+    ]),
+    Order.aggregate([
+      { $match: { paymentStatus: "paid" } },
+      {
+        $lookup: {
+          from: "batches",
+          localField: "batchId",
+          foreignField: "_id",
+          as: "batch",
+        },
+      },
+      { $unwind: "$batch" },
+      {
+        $lookup: {
+          from: "crops",
+          localField: "batch.cropId",
+          foreignField: "_id",
+          as: "crop",
+        },
+      },
+      { $unwind: "$crop" },
+      {
+        $group: {
+          _id: "$crop.category",
+          revenue: { $sum: "$totalAmount" },
+          orders: { $sum: 1 },
+        },
+      },
+      { $sort: { revenue: -1 } },
+    ]),
   ]);
 
   return {
     users: {
       total: totalUsers,
       operators: totalOperators,
+      pendingOperators,
     },
     crops: {
       total: totalCrops,
@@ -79,6 +136,15 @@ const getDashboardStats = async () => {
       failed: failedPayments,
     },
     totalRevenue: revenueResult[0]?.totalRevenue || 0,
+    monthlyOrders: monthlyOrders.map((item) => ({
+      month: item._id,
+      orders: item.orders,
+    })),
+    revenueByCategory: categoryRevenue.map((item) => ({
+      category: item._id || "Uncategorized",
+      revenue: item.revenue,
+      orders: item.orders,
+    })),
   };
 };
 

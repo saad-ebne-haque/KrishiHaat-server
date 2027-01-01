@@ -23,6 +23,19 @@ const initiatePayment = async (
     throw new Error("Order not found");
   }
 
+  // Only admin-approved and open batches can be paid.
+  const batch = await Batch.findById(order.batchId);
+
+  if (
+    !batch ||
+    batch.approvalStatus !== "approved" ||
+    batch.status !== "open" ||
+    batch.harvestDate <= new Date() ||
+    batch.availableKg < order.quantityKg
+  ) {
+    throw new Error("This batch is not available for payment");
+  }
+
   const canPay =
     (order.orderStatus === "pending" &&
       order.paymentStatus === "unpaid") ||
@@ -306,9 +319,11 @@ const validatePayment = async (
         throw new Error("Order is no longer payable");
       }
 
+      // Only approved batches can have their stock reduced.
       const updatedBatch = await Batch.findOneAndUpdate(
         {
           _id: order.batchId,
+          approvalStatus: "approved",
           status: "open",
           harvestDate: { $gt: new Date() },
           availableKg: { $gte: order.quantityKg },

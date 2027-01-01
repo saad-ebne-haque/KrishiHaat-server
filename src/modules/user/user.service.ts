@@ -1,13 +1,29 @@
 
 import mongoose from "mongoose";
 
+type UserRole = "user" | "operator" | "admin";
+
 type BetterAuthUser = {
   _id: string;
+  name?: string;
+  email?: string;
+  role?: UserRole;
+  isVerified?: boolean;
   [key: string]: any;
 };
 
 const userCollection = () =>
   mongoose.connection.collection<BetterAuthUser>("user");
+
+const validateUserId = (userId: string) => {
+  if (
+    typeof userId !== "string" ||
+    !userId.trim() ||
+    userId.length > 128
+  ) {
+    throw new Error("Invalid user ID");
+  }
+};
 
 const getAllUsers = async () => {
   return userCollection()
@@ -31,10 +47,19 @@ const getAllUsers = async () => {
 
 const updateUserRole = async (
   userId: string,
-  role: "user" | "operator" | "admin"
+  role: "user" | "operator"
 ) => {
+  validateUserId(userId);
+
+  if (!["user", "operator"].includes(role)) {
+    throw new Error("Invalid user role");
+  }
+
   const result = await userCollection().findOneAndUpdate(
-    { _id: userId },
+    {
+      _id: userId,
+      role: { $ne: "admin" },
+    },
     {
       $set: {
         role,
@@ -45,7 +70,7 @@ const updateUserRole = async (
   );
 
   if (!result) {
-    throw new Error("User not found");
+    throw new Error("User not found or admin role cannot be changed");
   }
 
   return result;
@@ -55,6 +80,12 @@ const verifyOperator = async (
   userId: string,
   isVerified: boolean
 ) => {
+  validateUserId(userId);
+
+  if (typeof isVerified !== "boolean") {
+    throw new Error("Invalid verification status");
+  }
+
   const result = await userCollection().findOneAndUpdate(
     {
       _id: userId,

@@ -1,5 +1,6 @@
 
 import { Request, Response, NextFunction } from "express";
+import mongoose from "mongoose";
 import { BatchServices } from "./batch.service.js";
 import sendResponse from "../../utils/sendResponse.js";
 
@@ -20,27 +21,51 @@ const createBatch = async (
     } = req.body;
 
     if (
-      !cropId ||
-      totalKg === undefined ||
-      pricePerKg === undefined ||
-      minOrderKg === undefined ||
-      !harvestDate ||
-      !location ||
-      !description
+      typeof cropId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(cropId) ||
+      typeof totalKg !== "number" ||
+      !Number.isFinite(totalKg) ||
+      typeof pricePerKg !== "number" ||
+      !Number.isFinite(pricePerKg) ||
+      typeof minOrderKg !== "number" ||
+      !Number.isFinite(minOrderKg) ||
+      typeof harvestDate !== "string" ||
+      !harvestDate.trim() ||
+      typeof location !== "string" ||
+      !location.trim() ||
+      typeof description !== "string" ||
+      !description.trim()
     ) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
-        message: "All batch fields are required",
+        message: "Valid batch information is required",
+      });
+    }
+
+    const parsedHarvestDate = new Date(harvestDate);
+
+    if (Number.isNaN(parsedHarvestDate.getTime())) {
+      return sendResponse(res, {
+        statusCode: 400,
+        success: false,
+        message: "Invalid harvest date",
       });
     }
 
     const result = await BatchServices.createBatch({
-      ...req.body,
+      cropId: new mongoose.Types.ObjectId(cropId),
+      totalKg,
+      pricePerKg,
+      minOrderKg,
+      harvestDate: parsedHarvestDate,
+      location: location.trim(),
+      description: description.trim(),
       operatorId: res.locals.user.id,
       availableKg: totalKg,
       soldKg: 0,
       status: "open",
+      approvalStatus: "pending",
     });
 
     return sendResponse(res, {
@@ -54,6 +79,7 @@ const createBatch = async (
   }
 };
 
+// Public: Get approved batches
 const getAllBatches = async (
   req: Request,
   res: Response,
@@ -102,7 +128,7 @@ const getSingleBatch = async (
   try {
     const id = req.params.id;
 
-    if (typeof id !== "string") {
+    if (typeof id !== "string" || !id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
@@ -154,7 +180,7 @@ const getOperatorBatchDetails = async (
   try {
     const id = req.params.id;
 
-    if (typeof id !== "string") {
+    if (typeof id !== "string" || !id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
@@ -186,7 +212,7 @@ const updateBatch = async (
   try {
     const id = req.params.id;
 
-    if (typeof id !== "string") {
+    if (typeof id !== "string" || !id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,
@@ -222,6 +248,8 @@ const updateBatchStatus = async (
 
     if (
       typeof id !== "string" ||
+      !id.trim() ||
+      typeof status !== "string" ||
       !["dispatched", "delivered", "cancelled"].includes(status)
     ) {
       return sendResponse(res, {
@@ -234,7 +262,7 @@ const updateBatchStatus = async (
     const result = await BatchServices.updateBatchStatus(
       id,
       res.locals.user.id,
-      status
+      status as "dispatched" | "delivered" | "cancelled"
     );
 
     return sendResponse(res, {
@@ -256,7 +284,7 @@ const deleteBatch = async (
   try {
     const id = req.params.id;
 
-    if (typeof id !== "string") {
+    if (typeof id !== "string" || !id.trim()) {
       return sendResponse(res, {
         statusCode: 400,
         success: false,

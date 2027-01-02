@@ -1,10 +1,11 @@
 
 import mongoose from "mongoose";
+import { ObjectId, type Filter } from "mongodb";
 
 type UserRole = "user" | "operator" | "admin";
 
 type BetterAuthUser = {
-  _id: string;
+  _id: string | ObjectId;
   name?: string;
   email?: string;
   role?: UserRole;
@@ -25,6 +26,18 @@ const validateUserId = (userId: string) => {
   }
 };
 
+const getUserIdQuery = (userId: string): Filter<BetterAuthUser> => {
+  validateUserId(userId);
+
+  if (ObjectId.isValid(userId)) {
+    return {
+      $or: [{ _id: new ObjectId(userId) }, { _id: userId }],
+    };
+  }
+
+  return { _id: userId };
+};
+
 const updateProfile = async (
   userId: string,
   payload: {
@@ -36,8 +49,6 @@ const updateProfile = async (
     farmName?: string;
   }
 ) => {
-  validateUserId(userId);
-
   const update: Record<string, string> = {};
 
   if (payload.name !== undefined) {
@@ -59,7 +70,7 @@ const updateProfile = async (
   }
 
   const result = await userCollection().findOneAndUpdate(
-    { _id: userId },
+    getUserIdQuery(userId),
     { $set: update },
     { returnDocument: "after" }
   );
@@ -99,15 +110,13 @@ const updateUserRole = async (
   userId: string,
   role: "user" | "operator"
 ) => {
-  validateUserId(userId);
-
   if (!["user", "operator"].includes(role)) {
     throw new Error("Invalid user role");
   }
 
   const result = await userCollection().findOneAndUpdate(
     {
-      _id: userId,
+      ...getUserIdQuery(userId),
       role: { $ne: "admin" },
     },
     {
@@ -130,7 +139,7 @@ const verifyOperator = async (
   userId: string,
   isVerified: boolean
 ) => {
-  validateUserId(userId);
+  const userIdQuery = getUserIdQuery(userId);
 
   if (typeof isVerified !== "boolean") {
     throw new Error("Invalid verification status");
@@ -138,7 +147,7 @@ const verifyOperator = async (
 
   const result = await userCollection().findOneAndUpdate(
     {
-      _id: userId,
+      ...userIdQuery,
       role: "operator",
     },
     {

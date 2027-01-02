@@ -9,14 +9,26 @@ const createOrder = async (
   next: NextFunction
 ) => {
   try {
-    const { batchId, quantityKg } = req.body;
+    const {
+      batchId,
+      quantityKg,
+      buyerPhone,
+      deliveryDistrict,
+      deliveryAddress,
+    } = req.body;
 
     if (
       typeof batchId !== "string" ||
       !batchId.trim() ||
       typeof quantityKg !== "number" ||
       !Number.isInteger(quantityKg) ||
-      quantityKg <= 0
+      quantityKg <= 0 ||
+      typeof buyerPhone !== "string" ||
+      !buyerPhone.trim() ||
+      typeof deliveryDistrict !== "string" ||
+      !deliveryDistrict.trim() ||
+      typeof deliveryAddress !== "string" ||
+      !deliveryAddress.trim()
     ) {
       return sendResponse(res, {
         statusCode: 400,
@@ -28,7 +40,12 @@ const createOrder = async (
     const result = await OrderServices.createOrder(
       res.locals.user.id,
       batchId,
-      quantityKg
+      quantityKg,
+      {
+        buyerPhone,
+        deliveryDistrict,
+        deliveryAddress,
+      }
     );
 
     return sendResponse(res, {

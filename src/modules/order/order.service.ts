@@ -7,7 +7,12 @@ import { IOrder } from "./order.interface.js";
 const createOrder = async (
   buyerId: string,
   batchId: string,
-  quantityKg: number
+  quantityKg: number,
+  deliveryDetails?: {
+    buyerPhone?: string;
+    deliveryDistrict?: string;
+    deliveryAddress?: string;
+  }
 ) => {
   if (!mongoose.Types.ObjectId.isValid(batchId)) {
     throw new Error("Invalid batch ID");
@@ -90,11 +95,14 @@ const createOrder = async (
     buyerEmail:
       typeof buyer?.email === "string" ? buyer.email : "",
     buyerPhone:
-      typeof buyer?.phone === "string" ? buyer.phone : "",
+      deliveryDetails?.buyerPhone?.trim() ||
+      (typeof buyer?.phone === "string" ? buyer.phone : ""),
     deliveryAddress:
-      typeof buyer?.address === "string" ? buyer.address : "",
+      deliveryDetails?.deliveryAddress?.trim() ||
+      (typeof buyer?.address === "string" ? buyer.address : ""),
     deliveryDistrict:
-      typeof buyer?.district === "string" ? buyer.district : "",
+      deliveryDetails?.deliveryDistrict?.trim() ||
+      (typeof buyer?.district === "string" ? buyer.district : ""),
     quantityKg,
     pricePerKg: batch.pricePerKg,
     deliveryCharge,

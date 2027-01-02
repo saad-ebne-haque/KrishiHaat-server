@@ -5,6 +5,7 @@ import Crop from "../crop/crop.model.js";
 import { IBatch } from "./batch.interface.js";
 import Order from "../order/order.model.js";
 import Payment from "../payment/payment.model.js";
+import { NotificationServices } from "../notification/notification.service.js";
 
 const escapeRegex = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -76,7 +77,7 @@ const createBatch = async (payload: IBatch) => {
         : { email: payload.operatorId }
     );
 
-  return Batch.create({
+  const batchPayload: IBatch = {
     ...payload,
     cropName: crop.name,
     category: crop.category,
@@ -98,7 +99,47 @@ const createBatch = async (payload: IBatch) => {
     soldKg: 0,
     status: "open",
     approvalStatus: "pending",
-  });
+  };
+
+  const admins = await mongoose.connection
+    .collection("user")
+    .find({ role: "admin" }, { projection: { _id: 1 } })
+    .toArray();
+
+  const session = await mongoose.startSession();
+
+  try {
+    const createdBatch = await session.withTransaction(async () => {
+      const [batch] = await Batch.create([batchPayload], { session });
+
+      if (!batch) {
+        throw new Error("Batch creation failed");
+      }
+
+      await NotificationServices.createNotifications(
+        admins.map((admin) => ({
+          recipientId: admin._id.toString(),
+          recipientRole: "admin" as const,
+          type: "batch_submitted" as const,
+          title: "Batch awaiting review",
+          message: `${batch.operatorName} submitted ${batch.title} for approval.`,
+          href: "/dashboard/admin/batches",
+          entityId: batch._id.toString(),
+        })),
+        session
+      );
+
+      return batch;
+    });
+
+    if (!createdBatch) {
+      throw new Error("Batch creation failed");
+    }
+
+    return createdBatch;
+  } finally {
+    await session.endSession();
+  }
 };
 
 // Public: Server-side search, filter and sort for approved batches.
@@ -416,6 +457,24 @@ const updateBatch = async (
 
       await batch.save({ session });
 
+      const admins = await mongoose.connection
+        .collection("user")
+        .find({ role: "admin" }, { projection: { _id: 1 }, session })
+        .toArray();
+
+      await NotificationServices.createNotifications(
+        admins.map((admin) => ({
+          recipientId: admin._id.toString(),
+          recipientRole: "admin" as const,
+          type: "batch_submitted" as const,
+          title: "Updated batch awaiting review",
+          message: `${batch.operatorName} updated ${batch.title} and resubmitted it for approval.`,
+          href: "/dashboard/admin/batches",
+          entityId: batch._id.toString(),
+        })),
+        session
+      );
+
       updatedBatch = batch;
     });
   } finally {
@@ -489,6 +548,16 @@ const updateBatchStatus = async (
       }
 
       if (status === "dispatched") {
+        const confirmedOrders = await Order.find({
+          batchId: batch._id,
+          orderStatus: "confirmed",
+        }).session(session);
+        const unpaidOrders = await Order.find({
+          batchId: batch._id,
+          orderStatus: "pending",
+          paymentStatus: "unpaid",
+        }).session(session);
+
         // Confirmed orders move to dispatched.
         await Order.updateMany(
           {
@@ -518,9 +587,38 @@ const updateBatchStatus = async (
           },
           { session }
         );
+
+        await NotificationServices.createNotifications(
+          [
+            ...confirmedOrders.map((order) => ({
+              recipientId: order.buyerId,
+              recipientRole: "user" as const,
+              type: "order_dispatched" as const,
+              title: "Your harvest is on its way",
+              message: `${batch.title} has been dispatched. Track the order from your order history.`,
+              href: "/dashboard/user/orders",
+              entityId: order._id.toString(),
+            })),
+            ...unpaidOrders.map((order) => ({
+              recipientId: order.buyerId,
+              recipientRole: "user" as const,
+              type: "order_cancelled" as const,
+              title: "Unpaid order closed",
+              message: `${batch.title} was dispatched before payment completed, so this order can no longer be paid.`,
+              href: "/dashboard/user/orders",
+              entityId: order._id.toString(),
+            })),
+          ],
+          session
+        );
       }
 
       if (status === "delivered") {
+        const dispatchedOrders = await Order.find({
+          batchId: batch._id,
+          orderStatus: "dispatched",
+        }).session(session);
+
         await Order.updateMany(
           {
             batchId: batch._id,
@@ -533,9 +631,32 @@ const updateBatchStatus = async (
           },
           { session }
         );
+
+        await NotificationServices.createNotifications(
+          dispatchedOrders.map((order) => ({
+            recipientId: order.buyerId,
+            recipientRole: "user" as const,
+            type: "order_delivered" as const,
+            title: "Harvest delivered",
+            message: `${batch.title} has been marked as delivered.`,
+            href: "/dashboard/user/orders",
+            entityId: order._id.toString(),
+          })),
+          session
+        );
       }
 
       if (status === "cancelled") {
+        const confirmedOrders = await Order.find({
+          batchId: batch._id,
+          orderStatus: "confirmed",
+        }).session(session);
+        const unpaidOrders = await Order.find({
+          batchId: batch._id,
+          orderStatus: "pending",
+          paymentStatus: "unpaid",
+        }).session(session);
+
         // Confirmed orders require refunds.
         await Order.updateMany(
           {
@@ -565,6 +686,30 @@ const updateBatchStatus = async (
             },
           },
           { session }
+        );
+
+        await NotificationServices.createNotifications(
+          [
+            ...confirmedOrders.map((order) => ({
+              recipientId: order.buyerId,
+              recipientRole: "user" as const,
+              type: "refund_pending" as const,
+              title: "Harvest cancelled — refund pending",
+              message: `${batch.title} was cancelled. Your paid order is marked for a refund.`,
+              href: "/dashboard/user/orders",
+              entityId: order._id.toString(),
+            })),
+            ...unpaidOrders.map((order) => ({
+              recipientId: order.buyerId,
+              recipientRole: "user" as const,
+              type: "order_cancelled" as const,
+              title: "Order cancelled",
+              message: `${batch.title} was cancelled before payment completed.`,
+              href: "/dashboard/user/orders",
+              entityId: order._id.toString(),
+            })),
+          ],
+          session
         );
       }
     });

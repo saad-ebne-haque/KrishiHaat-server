@@ -9,6 +9,7 @@ import adminRoutes from "../modules/admin/admin.route.js";
 import aiRoutes from "../modules/ai/ai.route.js";
 import uploadRoutes from "../modules/upload/upload.route.js";
 import registrationRoutes from "../modules/user/registration.route.js";
+import notificationRoutes from "../modules/notification/notification.route.js";
 import authMiddleware from "../middlewares/auth.middleware.js";
 import {
   signAccessToken,
@@ -27,6 +28,7 @@ router.use("/admin", adminRoutes);
 router.use("/ai", aiRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/registration", registrationRoutes);
+router.use("/notifications", notificationRoutes);
 
 router.get(
   "/auth/token",

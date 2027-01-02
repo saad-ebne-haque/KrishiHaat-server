@@ -5,6 +5,7 @@ import mongoose from "mongoose";
 import Order from "../order/order.model.js";
 import Batch from "../batch/batch.model.js";
 import Payment from "./payment.model.js";
+import { NotificationServices } from "../notification/notification.service.js";
 
 const initiatePayment = async (
   orderId: string,
@@ -436,19 +437,79 @@ const validatePayment = async (
             throw new Error("Unable to confirm order");
           }
 
+          const operator = currentOrder.operatorEmail
+            ? await mongoose.connection.collection("user").findOne(
+                {
+                  email: currentOrder.operatorEmail,
+                  role: "operator",
+                },
+                {
+                  projection: { _id: 1 },
+                  session,
+                }
+              )
+            : null;
+
+          await NotificationServices.createNotifications(
+            [
+              {
+                recipientId: currentOrder.buyerId,
+                recipientRole: "user",
+                type: "payment_success",
+                title: "Payment successful",
+                message: `Your ${currentOrder.cropName} order has been confirmed.`,
+                href: "/dashboard/user/orders",
+                entityId: currentOrder._id.toString(),
+              },
+              ...(operator
+                ? [
+                    {
+                      recipientId: operator._id.toString(),
+                      recipientRole: "operator" as const,
+                      type: "order_paid" as const,
+                      title: "Order payment received",
+                      message: `Payment was received for ${currentOrder.cropName} (${currentOrder.quantityKg} kg).`,
+                      href: "/dashboard/operator",
+                      entityId: currentOrder._id.toString(),
+                    },
+                  ]
+                : []),
+            ],
+            session
+          );
+
           return;
         }
       }
 
       // Payment received, but order cannot be fulfilled.
       // Keep the successful payment record and mark refund as pending.
-      await Order.findByIdAndUpdate(
+      const refundPendingOrder = await Order.findByIdAndUpdate(
         currentOrder._id,
         {
           orderStatus: "cancelled",
           paymentStatus: "refund_pending",
         },
-        { session }
+        { returnDocument: "after", session }
+      );
+
+      if (!refundPendingOrder) {
+        throw new Error("Unable to mark order refund as pending");
+      }
+
+      await NotificationServices.createNotifications(
+        [
+          {
+            recipientId: currentOrder.buyerId,
+            recipientRole: "user",
+            type: "refund_pending",
+            title: "Refund pending",
+            message: `Payment was received, but your ${currentOrder.cropName} order could not be fulfilled. A refund is pending.`,
+            href: "/dashboard/user/orders",
+            entityId: currentOrder._id.toString(),
+          },
+        ],
+        session
       );
     });
   } finally {
@@ -499,7 +560,7 @@ const handleFailedPayment = async (
         throw new Error("Pending payment not found");
       }
 
-      await Order.findOneAndUpdate(
+      const failedOrder = await Order.findOneAndUpdate(
         {
           _id: payment.orderId,
           paymentStatus: "unpaid",
@@ -508,8 +569,29 @@ const handleFailedPayment = async (
           orderStatus: "failed",
           paymentStatus: "failed",
         },
-        { session }
+        { returnDocument: "after", session }
       );
+
+      if (failedOrder) {
+        const wasCancelled = status === "CANCELLED";
+
+        await NotificationServices.createNotifications(
+          [
+            {
+              recipientId: payment.buyerId,
+              recipientRole: "user",
+              type: wasCancelled ? "payment_cancelled" : "payment_failed",
+              title: wasCancelled ? "Payment cancelled" : "Payment failed",
+              message: wasCancelled
+                ? `Payment for your ${failedOrder.cropName} order was cancelled.`
+                : `Payment for your ${failedOrder.cropName} order failed. You can try again from your order history.`,
+              href: "/dashboard/user/orders",
+              entityId: failedOrder._id.toString(),
+            },
+          ],
+          session
+        );
+      }
     });
   } finally {
     await session.endSession();

@@ -5,6 +5,7 @@ import Crop from "../crop/crop.model.js";
 import Batch from "../batch/batch.model.js";
 import Order from "../order/order.model.js";
 import Payment from "../payment/payment.model.js";
+import { NotificationServices } from "../notification/notification.service.js";
 
 const getDashboardStats = async () => {
   const userCollection = mongoose.connection.collection("user");
@@ -210,27 +211,70 @@ const verifyOperator = async (userId: string) => {
   }
 
   const userCollection = mongoose.connection.collection("user");
+  const operatorObjectId = new mongoose.Types.ObjectId(userId);
+  const session = await mongoose.startSession();
 
-  const result = await userCollection.findOneAndUpdate(
-    {
-      _id: new mongoose.Types.ObjectId(userId),
-      role: "operator",
-    },
-    {
-      $set: {
-        isVerified: true,
-      },
-    },
-    {
-      returnDocument: "after",
+  try {
+    const operator = await session.withTransaction(async () => {
+      const result = await userCollection.findOneAndUpdate(
+        {
+          _id: operatorObjectId,
+          role: "operator",
+          isVerified: { $ne: true },
+        },
+        {
+          $set: {
+            isVerified: true,
+          },
+        },
+        {
+          returnDocument: "after",
+          session,
+        }
+      );
+
+      if (!result) {
+        const existingOperator = await userCollection.findOne(
+          {
+            _id: operatorObjectId,
+            role: "operator",
+          },
+          { session }
+        );
+
+        if (!existingOperator) {
+          throw new Error("Operator not found");
+        }
+
+        return existingOperator;
+      }
+
+      await NotificationServices.createNotifications(
+        [
+          {
+            recipientId: userId,
+            recipientRole: "operator",
+            type: "operator_verified",
+            title: "Account verified",
+            message: "Your operator account has been verified. You can now manage harvest batches.",
+            href: "/dashboard/operator",
+            entityId: userId,
+          },
+        ],
+        session
+      );
+
+      return result;
+    });
+
+    if (!operator) {
+      throw new Error("Operator verification failed");
     }
-  );
 
-  if (!result) {
-    throw new Error("Operator not found");
+    return operator;
+  } finally {
+    await session.endSession();
   }
-
-  return result;
 };
 
 // Admin: Get pending batches, including legacy records.
@@ -283,33 +327,63 @@ const approveBatch = async (batchId: string) => {
   }
 
   // Atomic approval prevents duplicate review actions.
-  const result = await Batch.findOneAndUpdate(
-    {
-      _id: batchId,
-      status: "open",
-      harvestDate: { $gt: new Date() },
-      availableKg: { $gt: 0 },
-      $or: [
-        { approvalStatus: "pending" },
-        { approvalStatus: { $exists: false } },
-      ],
-    },
-    {
-      $set: {
-        approvalStatus: "approved",
-      },
-    },
-    {
-      new: true,
-      runValidators: true,
+  const session = await mongoose.startSession();
+
+  try {
+    const result = await session.withTransaction(async () => {
+      const reviewedBatch = await Batch.findOneAndUpdate(
+        {
+          _id: batchId,
+          status: "open",
+          harvestDate: { $gt: new Date() },
+          availableKg: { $gt: 0 },
+          $or: [
+            { approvalStatus: "pending" },
+            { approvalStatus: { $exists: false } },
+          ],
+        },
+        {
+          $set: {
+            approvalStatus: "approved",
+          },
+        },
+        {
+          new: true,
+          runValidators: true,
+          session,
+        }
+      );
+
+      if (!reviewedBatch) {
+        throw new Error("Batch could not be approved. Please review it again.");
+      }
+
+      await NotificationServices.createNotifications(
+        [
+          {
+            recipientId: reviewedBatch.operatorId,
+            recipientRole: "operator",
+            type: "batch_approved",
+            title: "Harvest batch approved",
+            message: `${reviewedBatch.title} has been approved and is now available to buyers.`,
+            href: "/dashboard/operator/my-batches",
+            entityId: reviewedBatch._id.toString(),
+          },
+        ],
+        session
+      );
+
+      return reviewedBatch;
+    });
+
+    if (!result) {
+      throw new Error("Batch approval failed");
     }
-  ).populate("cropId");
 
-  if (!result) {
-    throw new Error("Batch could not be approved. Please review it again.");
+    return result.populate("cropId");
+  } finally {
+    await session.endSession();
   }
-
-  return result;
 };
 
 // Admin: Reject a pending batch.
@@ -318,31 +392,61 @@ const rejectBatch = async (batchId: string) => {
     throw new Error("Invalid batch ID");
   }
 
-  const result = await Batch.findOneAndUpdate(
-    {
-      _id: batchId,
-      status: "open",
-      $or: [
-        { approvalStatus: "pending" },
-        { approvalStatus: { $exists: false } },
-      ],
-    },
-    {
-      $set: {
-        approvalStatus: "rejected",
-      },
-    },
-    {
-      new: true,
-      runValidators: true,
+  const session = await mongoose.startSession();
+
+  try {
+    const result = await session.withTransaction(async () => {
+      const rejectedBatch = await Batch.findOneAndUpdate(
+        {
+          _id: batchId,
+          status: "open",
+          $or: [
+            { approvalStatus: "pending" },
+            { approvalStatus: { $exists: false } },
+          ],
+        },
+        {
+          $set: {
+            approvalStatus: "rejected",
+          },
+        },
+        {
+          new: true,
+          runValidators: true,
+          session,
+        }
+      );
+
+      if (!rejectedBatch) {
+        throw new Error("Pending batch not found or already reviewed");
+      }
+
+      await NotificationServices.createNotifications(
+        [
+          {
+            recipientId: rejectedBatch.operatorId,
+            recipientRole: "operator",
+            type: "batch_rejected",
+            title: "Harvest batch not approved",
+            message: `${rejectedBatch.title} was not approved. Please review the batch details or contact support.`,
+            href: "/dashboard/operator/my-batches",
+            entityId: rejectedBatch._id.toString(),
+          },
+        ],
+        session
+      );
+
+      return rejectedBatch;
+    });
+
+    if (!result) {
+      throw new Error("Batch rejection failed");
     }
-  ).populate("cropId");
 
-  if (!result) {
-    throw new Error("Pending batch not found or already reviewed");
+    return result.populate("cropId");
+  } finally {
+    await session.endSession();
   }
-
-  return result;
 };
 
 export const AdminServices = {

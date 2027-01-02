@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Batch from "../batch/batch.model.js";
 import Order from "./order.model.js";
 import { IOrder } from "./order.interface.js";
+import { NotificationServices } from "../notification/notification.service.js";
 
 const createOrder = async (
   buyerId: string,
@@ -112,7 +113,81 @@ const createOrder = async (
     paymentStatus: "unpaid",
   };
 
-  return Order.create(orderPayload);
+  const operatorFilters = [];
+
+  if (mongoose.Types.ObjectId.isValid(batch.operatorId)) {
+    operatorFilters.push({
+      _id: new mongoose.Types.ObjectId(batch.operatorId),
+    });
+  }
+
+  if (batch.operatorEmail) {
+    operatorFilters.push({ email: batch.operatorEmail });
+  }
+
+  if (operatorFilters.length === 0) {
+    throw new Error("Batch operator could not be found");
+  }
+
+  const operator = await mongoose.connection
+    .collection("user")
+    .findOne(
+      {
+        role: "operator",
+        $or: operatorFilters,
+      },
+      { projection: { _id: 1 } }
+    );
+
+  if (!operator) {
+    throw new Error("Batch operator could not be found");
+  }
+
+  const session = await mongoose.startSession();
+
+  try {
+    const createdOrder = await session.withTransaction(async () => {
+      const [order] = await Order.create([orderPayload], { session });
+
+      if (!order) {
+        throw new Error("Order creation failed");
+      }
+
+      await NotificationServices.createNotifications(
+        [
+          {
+            recipientId: buyerId,
+            recipientRole: "user",
+            type: "order_placed",
+            title: "Order placed",
+            message: `Your order for ${quantityKg} kg of ${order.cropName} was placed. Complete payment to confirm it.`,
+            href: "/dashboard/user/orders",
+            entityId: order._id.toString(),
+          },
+          {
+            recipientId: operator._id.toString(),
+            recipientRole: "operator",
+            type: "order_placed",
+            title: "New order received",
+            message: `${order.buyerName || "A buyer"} placed an order for ${quantityKg} kg of ${order.cropName}. Payment is pending.`,
+            href: "/dashboard/operator",
+            entityId: order._id.toString(),
+          },
+        ],
+        session
+      );
+
+      return order;
+    });
+
+    if (!createdOrder) {
+      throw new Error("Order creation failed");
+    }
+
+    return createdOrder;
+  } finally {
+    await session.endSession();
+  }
 };
 
 const getBuyerOrders = async (

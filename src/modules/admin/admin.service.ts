@@ -8,6 +8,14 @@ import Payment from "../payment/payment.model.js";
 
 const getDashboardStats = async () => {
   const userCollection = mongoose.connection.collection("user");
+  const now = new Date();
+  const currentHour = new Date(now);
+  currentHour.setUTCMinutes(0, 0, 0);
+  const firstHour = new Date(currentHour.getTime() - 23 * 60 * 60 * 1000);
+  const hourlyBuckets = Array.from(
+    { length: 24 },
+    (_, index) => new Date(firstHour.getTime() + index * 60 * 60 * 1000)
+  );
 
   const [
     totalUsers,
@@ -25,6 +33,7 @@ const getDashboardStats = async () => {
     failedPayments,
     revenueResult,
     monthlyOrders,
+    hourlyOrders,
     categoryRevenue,
   ] = await Promise.all([
     userCollection.countDocuments(),
@@ -64,11 +73,7 @@ const getDashboardStats = async () => {
       {
         $match: {
           createdAt: {
-            $gte: new Date(
-              new Date().getFullYear(),
-              0,
-              1
-            ),
+            $gte: new Date(now.getFullYear(), 0, 1),
           },
         },
       },
@@ -79,6 +84,26 @@ const getDashboardStats = async () => {
         },
       },
       { $sort: { "_id": 1 } },
+    ]),
+    Order.aggregate([
+      {
+        $match: {
+          createdAt: { $gte: firstHour },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateTrunc: {
+              date: "$createdAt",
+              unit: "hour",
+              timezone: "UTC",
+            },
+          },
+          orders: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
     ]),
     Order.aggregate([
       { $match: { paymentStatus: "paid" } },
@@ -111,6 +136,11 @@ const getDashboardStats = async () => {
     ]),
   ]);
 
+  const hourlyOrderCounts = new Map<number, number>();
+  for (const item of hourlyOrders) {
+    hourlyOrderCounts.set(new Date(item._id).getTime(), item.orders);
+  }
+
   return {
     users: {
       total: totalUsers,
@@ -139,6 +169,10 @@ const getDashboardStats = async () => {
     monthlyOrders: monthlyOrders.map((item) => ({
       month: item._id,
       orders: item.orders,
+    })),
+    hourlyOrders: hourlyBuckets.map((hour) => ({
+      hour: hour.toISOString(),
+      orders: hourlyOrderCounts.get(hour.getTime()) ?? 0,
     })),
     revenueByCategory: categoryRevenue.map((item) => ({
       category: item._id || "Uncategorized",

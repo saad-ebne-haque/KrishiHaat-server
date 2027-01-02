@@ -14,7 +14,7 @@ KrishiHaat's REST API, authentication, marketplace operations, payment integrati
 - Atomic batch-stock updates to prevent overselling under concurrent orders.
 - SSLCommerz payment initiation, callback/IPN handling, and payment validation.
 - Dashboard summary and aggregation endpoints.
-- Authenticated Gemini-powered KrishiHaat AI endpoint.
+- Authenticated Gemini-powered KrishiHaat AI with per-user conversation history.
 
 Live payment, production credentials, and external-service behavior must be verified in the corresponding deployed environments; having an integration in code does not by itself confirm a successful live transaction.
 
@@ -82,9 +82,13 @@ The API root is http://localhost:5000 and the versioned API base is http://local
 | `/api/v1/payments` | SSLCommerz payment, callbacks, and payment history |
 | `/api/v1/users` | User/profile and role management |
 | `/api/v1/admin` | Admin dashboard and approval operations |
-| `/api/v1/ai/chat` | Authenticated Gemini AI Assistant |
+| `/api/v1/ai/chat` | Authenticated Gemini chat; accepts an optional `conversationId` |
+| `/api/v1/ai/history` | List the authenticated user's recent conversations |
+| `/api/v1/ai/history/:id` | Load one of the authenticated user's conversations |
 
 Protected endpoints require a bearer JWT. Operator and administrator routes also enforce their respective roles.
+
+AI conversations are stored in MongoDB and scoped to the authenticated user. Gemini receives the latest conversation turns as context; history is not shared between accounts.
 
 ## Data model
 

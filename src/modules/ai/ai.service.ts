@@ -1,6 +1,9 @@
 
 import { GoogleGenAI } from "@google/genai";
+import mongoose from "mongoose";
 import Batch from "../batch/batch.model.js";
+import AIConversation from "./ai.model.js";
+import { IAIMessage } from "./ai.interface.js";
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -9,7 +12,10 @@ const ai = new GoogleGenAI({
 const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-const askKrishiHaatAI = async (question: string) => {
+const generateAnswer = async (
+  question: string,
+  history: IAIMessage[]
+) => {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error("Gemini API key is not configured");
   }
@@ -40,12 +46,23 @@ const askKrishiHaatAI = async (question: string) => {
     };
   });
 
-  const contents = `
-    User question: ${question}
+  const contents = [
+    ...history.slice(-12).map((message) => ({
+      role: message.role === "assistant" ? "model" : "user",
+      parts: [{ text: message.content }],
+    })),
+    {
+      role: "user",
+      parts: [
+        {
+          text: `User question: ${question}
 
-    Currently available KrishiHaat batches:
-    ${JSON.stringify(batchContext, null, 2)}
-  `;
+Currently available KrishiHaat batches:
+${JSON.stringify(batchContext, null, 2)}`,
+        },
+      ],
+    },
+  ];
 
   const config = {
     systemInstruction: `
@@ -122,6 +139,99 @@ const askKrishiHaatAI = async (question: string) => {
   throw new Error("AI assistant is temporarily unavailable.");
 };
 
+const getConversationHistory = async (userId: string) => {
+  return AIConversation.find({ userId })
+    .select("_id title updatedAt")
+    .sort({ updatedAt: -1 })
+    .limit(50)
+    .lean();
+};
+
+const getConversation = async (
+  userId: string,
+  conversationId: string
+) => {
+  if (!mongoose.Types.ObjectId.isValid(conversationId)) {
+    return null;
+  }
+
+  return AIConversation.findOne({
+    _id: conversationId,
+    userId,
+  }).lean();
+};
+
+const askKrishiHaatAI = async (
+  userId: string,
+  question: string,
+  conversationId?: string
+) => {
+  const conversation = conversationId
+    ? await AIConversation.findOne({ _id: conversationId, userId })
+    : null;
+
+  if (conversationId && !conversation) {
+    return null;
+  }
+
+  const answer = await generateAnswer(
+    question,
+    conversation?.messages ?? []
+  );
+
+  if (!conversation) {
+    const title = question.replace(/\s+/g, " ").slice(0, 80);
+    const [createdConversation] = await AIConversation.create([
+      {
+        userId,
+        title,
+        messages: [
+          { role: "user", content: question },
+          { role: "assistant", content: answer },
+        ],
+      },
+    ]);
+
+    if (!createdConversation) {
+      throw new Error("Could not save the conversation");
+    }
+
+    return {
+      answer,
+      conversationId: createdConversation._id.toString(),
+      title: createdConversation.title,
+    };
+  }
+
+  const updatedConversation = await AIConversation.findOneAndUpdate(
+    { _id: conversation._id, userId },
+    {
+      $set: { updatedAt: new Date() },
+      $push: {
+        messages: {
+          $each: [
+            { role: "user", content: question },
+            { role: "assistant", content: answer },
+          ],
+        },
+      },
+    },
+    { new: true }
+  );
+
+  if (!updatedConversation) {
+    throw new Error("Could not save the conversation");
+  }
+
+  return {
+    answer,
+    conversationId: updatedConversation._id.toString(),
+    title: updatedConversation.title,
+  };
+};
+
 export const AIServices = {
   askKrishiHaatAI,
+  getConversationHistory,
+  getConversation,
 };

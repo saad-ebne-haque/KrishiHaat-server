@@ -4,7 +4,9 @@ import { verifyToken } from "../../middlewares/jwt.middleware.js";
 
 const router = Router();
 
-// Authenticated users can access AI Assistant
-router.post("/chat", verifyToken, AIControllers.askKrishiHaatAI);
+router.use(verifyToken);
+router.get("/history", AIControllers.getConversationHistory);
+router.get("/history/:id", AIControllers.getConversation);
+router.post("/chat", AIControllers.askKrishiHaatAI);
 
 export default router;

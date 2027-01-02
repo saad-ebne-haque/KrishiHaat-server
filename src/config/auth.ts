@@ -10,6 +10,9 @@ export const connectAuthDB = async () => {
   console.log("Better Auth MongoDB connected!");
 };
 
+const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+
 export const auth = betterAuth({
   database: mongodbAdapter(client.db()),
 
@@ -18,8 +21,10 @@ export const auth = betterAuth({
 
   trustedOrigins: [
     "http://localhost:3000",
+    "https://krishihaat.vercel.app",
     "https://krishi-haat-client-gules.vercel.app",
-  ],
+    process.env.CLIENT_URL,
+  ].filter((origin): origin is string => Boolean(origin)),
 
   advanced: {
     defaultCookieAttributes: {
@@ -31,6 +36,16 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+
+  socialProviders:
+    googleClientId && googleClientSecret
+      ? {
+          google: {
+            clientId: googleClientId,
+            clientSecret: googleClientSecret,
+          },
+        }
+      : {},
 
   user: {
     additionalFields: {

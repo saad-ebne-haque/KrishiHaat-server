@@ -214,45 +214,102 @@ const getOperatorBuyers = async (operatorId: string) => {
 };
 
 const getBuyerDashboardStats = async (buyerId: string) => {
-  const [stats] = await Order.aggregate([
-    { $match: { buyerId } },
-    {
-      $group: {
-        _id: null,
-        totalOrders: { $sum: 1 },
-        activeOrders: {
-          $sum: {
-            $cond: [
-              {
-                $in: [
-                  "$orderStatus",
-                  ["confirmed", "dispatched"],
-                ],
-              },
-              1,
-              0,
-            ],
+  const now = new Date();
+  const currentMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  );
+  const firstMonth = new Date(
+    Date.UTC(
+      currentMonth.getUTCFullYear(),
+      currentMonth.getUTCMonth() - 5,
+      1
+    )
+  );
+
+  const [statsResults, monthlyOrderGroups] = await Promise.all([
+    Order.aggregate([
+      { $match: { buyerId } },
+      {
+        $group: {
+          _id: null,
+          totalOrders: { $sum: 1 },
+          activeOrders: {
+            $sum: {
+              $cond: [
+                {
+                  $in: [
+                    "$orderStatus",
+                    ["confirmed", "dispatched"],
+                  ],
+                },
+                1,
+                0,
+              ],
+            },
           },
-        },
-        totalKgPurchased: { $sum: "$quantityKg" },
-        totalSpent: {
-          $sum: {
-            $cond: [
-              { $eq: ["$paymentStatus", "paid"] },
-              "$totalAmount",
-              0,
-            ],
+          totalKgPurchased: { $sum: "$quantityKg" },
+          totalSpent: {
+            $sum: {
+              $cond: [
+                { $eq: ["$paymentStatus", "paid"] },
+                "$totalAmount",
+                0,
+              ],
+            },
           },
         },
       },
-    },
+    ]),
+    Order.aggregate([
+      {
+        $match: {
+          buyerId,
+          createdAt: { $gte: firstMonth },
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateTrunc: {
+              date: "$createdAt",
+              unit: "month",
+              timezone: "UTC",
+            },
+          },
+          orders: { $sum: 1 },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
   ]);
+  const stats = statsResults[0];
+
+  const monthlyOrderCounts = new Map<number, number>();
+  for (const item of monthlyOrderGroups) {
+    monthlyOrderCounts.set(new Date(item._id).getTime(), item.orders);
+  }
+
+  const monthlyOrders = Array.from({ length: 6 }, (_, index) => {
+    const month = new Date(
+      Date.UTC(
+        firstMonth.getUTCFullYear(),
+        firstMonth.getUTCMonth() + index,
+        1
+      )
+    );
+
+    return {
+      month: month.toISOString(),
+      orders: monthlyOrderCounts.get(month.getTime()) ?? 0,
+    };
+  });
 
   return {
     totalOrders: stats?.totalOrders || 0,
     activeOrders: stats?.activeOrders || 0,
     totalKgPurchased: stats?.totalKgPurchased || 0,
     totalSpent: stats?.totalSpent || 0,
+    monthlyOrders,
   };
 };
 

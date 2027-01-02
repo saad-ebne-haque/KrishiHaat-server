@@ -614,54 +614,124 @@ const deleteBatch = async (
 };
 
 const getOperatorDashboardStats = async (operatorId: string) => {
-  const [batchStats] = await Batch.aggregate([
-    {
-      $match: {
-        operatorId,
-      },
-    },
-    {
-      $group: {
-        _id: null,
-        totalBatches: { $sum: 1 },
-        openBatches: {
-          $sum: {
-            $cond: [{ $eq: ["$status", "open"] }, 1, 0],
-          },
-        },
-        totalKgSold: { $sum: "$soldKg" },
-      },
-    },
-  ]);
+  const now = new Date();
+  const currentMonth = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)
+  );
+  const firstMonth = new Date(
+    Date.UTC(
+      currentMonth.getUTCFullYear(),
+      currentMonth.getUTCMonth() - 5,
+      1
+    )
+  );
 
-  const paidOrders = await Order.aggregate([
-    {
-      $match: {
-        paymentStatus: "paid",
+  const [batchStatsResults, paidOrders, monthlyRevenueGroups] =
+    await Promise.all([
+    Batch.aggregate([
+      {
+        $match: {
+          operatorId,
+        },
       },
-    },
-    {
-      $lookup: {
-        from: "batches",
-        localField: "batchId",
-        foreignField: "_id",
-        as: "batch",
+      {
+        $group: {
+          _id: null,
+          totalBatches: { $sum: 1 },
+          openBatches: {
+            $sum: {
+              $cond: [{ $eq: ["$status", "open"] }, 1, 0],
+            },
+          },
+          totalKgSold: { $sum: "$soldKg" },
+        },
       },
-    },
-    { $unwind: "$batch" },
-    {
-      $match: {
-        "batch.operatorId": operatorId,
+    ]),
+    Order.aggregate([
+      {
+        $match: {
+          paymentStatus: "paid",
+        },
       },
-    },
-    {
-      $group: {
-        _id: null,
-        totalRevenue: { $sum: "$totalAmount" },
-        paidOrders: { $sum: 1 },
+      {
+        $lookup: {
+          from: "batches",
+          localField: "batchId",
+          foreignField: "_id",
+          as: "batch",
+        },
       },
-    },
-  ]);
+      { $unwind: "$batch" },
+      {
+        $match: {
+          "batch.operatorId": operatorId,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          totalRevenue: { $sum: "$totalAmount" },
+          paidOrders: { $sum: 1 },
+        },
+      },
+    ]),
+    Order.aggregate([
+      {
+        $match: {
+          paymentStatus: "paid",
+          createdAt: { $gte: firstMonth },
+        },
+      },
+      {
+        $lookup: {
+          from: "batches",
+          localField: "batchId",
+          foreignField: "_id",
+          as: "batch",
+        },
+      },
+      { $unwind: "$batch" },
+      {
+        $match: {
+          "batch.operatorId": operatorId,
+        },
+      },
+      {
+        $group: {
+          _id: {
+            $dateTrunc: {
+              date: "$createdAt",
+              unit: "month",
+              timezone: "UTC",
+            },
+          },
+          revenue: { $sum: "$totalAmount" },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
+    ]);
+  const batchStats = batchStatsResults[0];
+
+  const monthlyRevenueByMonth = new Map<number, number>();
+  for (const item of monthlyRevenueGroups) {
+    monthlyRevenueByMonth.set(new Date(item._id).getTime(), item.revenue);
+  }
+
+  const monthlyRevenue = Array.from({ length: 6 }, (_, index) => {
+    const month = new Date(
+      Date.UTC(
+        firstMonth.getUTCFullYear(),
+        firstMonth.getUTCMonth() + index,
+        1
+      )
+    );
+
+    return {
+      month: month.toISOString(),
+      revenue: monthlyRevenueByMonth.get(month.getTime()) ?? 0,
+    };
+  });
 
   return {
     totalBatches: batchStats?.totalBatches || 0,
@@ -669,6 +739,7 @@ const getOperatorDashboardStats = async (operatorId: string) => {
     totalKgSold: batchStats?.totalKgSold || 0,
     totalRevenue: paidOrders[0]?.totalRevenue || 0,
     paidOrders: paidOrders[0]?.paidOrders || 0,
+    monthlyRevenue,
   };
 };
 

@@ -52,6 +52,7 @@ GOOGLE_CLIENT_SECRET=<optional-google-oauth-client-secret>
 
 GEMINI_API_KEY=<gemini-api-key>
 GEMINI_MODEL=gemini-3.8-flash
+IMGBB_API_KEY=<imgbb-api-key>
 
 JWT_SECRET=<long-random-secret>
 JWT_ISSUER=krishihaat
@@ -99,3 +100,5 @@ The marketplace uses Mongoose models for `Crop`, `Batch`, `Order`, and `Payment`
 | `npm run test:overselling` | Run the overselling test script; configure its required database/test data before use |
 
 The client expects `NEXT_PUBLIC_API_URL` to point to this server's `/api/v1` base and `NEXT_PUBLIC_BETTER_AUTH_URL` to point to `/api/auth`.
+
+Image uploads are sent to the authenticated `POST /api/v1/uploads/image` endpoint as binary data. The server forwards each image to ImgBB and returns its hosted URL; crop, batch, and profile forms save that URL in their existing image fields. Set `IMGBB_API_KEY` in `server/.env` for local development and in the server deployment's environment settings for production. Do not add the key to the client or use a `NEXT_PUBLIC_` variable.

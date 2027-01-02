@@ -105,4 +105,6 @@ The marketplace uses Mongoose models for `Crop`, `Batch`, `Order`, and `Payment`
 
 The client expects `NEXT_PUBLIC_API_URL` to point to this server's `/api/v1` base and `NEXT_PUBLIC_BETTER_AUTH_URL` to point to `/api/auth`.
 
+Administrators can change other users' roles through `PATCH /api/v1/users/:id/role`, selecting buyer (`user`), operator, or admin. Operators still require verification before they can manage harvest batches. An admin cannot change their own role or demote the last administrator.
+
 Image uploads are sent to the authenticated `POST /api/v1/uploads/image` endpoint as binary data. The server forwards each image to ImgBB and returns its hosted URL; crop, batch, and profile forms save that URL in their existing image fields. Set `IMGBB_API_KEY` in `server/.env` for local development and in the server deployment's environment settings for production. Do not add the key to the client or use a `NEXT_PUBLIC_` variable.

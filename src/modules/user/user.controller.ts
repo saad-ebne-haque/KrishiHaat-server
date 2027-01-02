@@ -1,7 +1,21 @@
 
 import { Request, Response, NextFunction } from "express";
+import { ObjectId } from "mongodb";
 import { UserServices } from "./user.service.js";
 import sendResponse from "../../utils/sendResponse.js";
+
+type UserRole = "user" | "operator" | "admin";
+
+const isUserRole = (value: unknown): value is UserRole =>
+  value === "user" || value === "operator" || value === "admin";
+
+const isSameUserId = (first: string, second: string) => {
+  if (ObjectId.isValid(first) && ObjectId.isValid(second)) {
+    return new ObjectId(first).equals(new ObjectId(second));
+  }
+
+  return first === second;
+};
 
 const getAllUsers = async (
   req: Request,
@@ -29,11 +43,13 @@ const updateUserRole = async (
 ) => {
   try {
     const id = req.params.id;
-    const { role } = req.body;
+    const role = req.body?.role;
 
     if (
       typeof id !== "string" ||
-      !["user", "operator"].includes(role)
+      !id.trim() ||
+      id.length > 128 ||
+      !isUserRole(role)
     ) {
       return sendResponse(res, {
         statusCode: 400,
@@ -42,7 +58,7 @@ const updateUserRole = async (
       });
     }
 
-    if (id === res.locals.user.id) {
+    if (isSameUserId(id, res.locals.user.id)) {
       return sendResponse(res, {
         statusCode: 403,
         success: false,
@@ -52,7 +68,7 @@ const updateUserRole = async (
 
     const result = await UserServices.updateUserRole(
       id,
-      role as "user" | "operator"
+      role
     );
 
     return sendResponse(res, {
@@ -62,6 +78,36 @@ const updateUserRole = async (
       data: result,
     });
   } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message === "Cannot demote the last administrator"
+    ) {
+      return sendResponse(res, {
+        statusCode: 409,
+        success: false,
+        message: error.message,
+      });
+    }
+
+    if (
+      error instanceof Error &&
+      error.message === "User role changed during this request"
+    ) {
+      return sendResponse(res, {
+        statusCode: 409,
+        success: false,
+        message: "This user's role changed. Refresh and try again.",
+      });
+    }
+
+    if (error instanceof Error && error.message === "User not found") {
+      return sendResponse(res, {
+        statusCode: 404,
+        success: false,
+        message: error.message,
+      });
+    }
+
     next(error);
   }
 };

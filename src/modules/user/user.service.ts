@@ -108,16 +108,51 @@ const getAllUsers = async () => {
 
 const updateUserRole = async (
   userId: string,
-  role: "user" | "operator"
+  role: UserRole
 ) => {
-  if (!["user", "operator"].includes(role)) {
+  const availableRoles: UserRole[] = ["user", "operator", "admin"];
+
+  if (!availableRoles.includes(role)) {
     throw new Error("Invalid user role");
   }
 
-  const result = await userCollection().findOneAndUpdate(
+  const users = userCollection();
+  const userIdQuery = getUserIdQuery(userId);
+  const currentUser = await users.findOne(userIdQuery, {
+    projection: {
+      name: 1,
+      email: 1,
+      role: 1,
+      isVerified: 1,
+    },
+  });
+
+  if (!currentUser) {
+    throw new Error("User not found");
+  }
+
+  const currentRole = currentUser.role || "user";
+
+  if (currentRole === role) {
+    return currentUser;
+  }
+
+  if (currentRole === "admin" && role !== "admin") {
+    const adminCount = await users.countDocuments({ role: "admin" });
+
+    if (adminCount <= 1) {
+      throw new Error("Cannot demote the last administrator");
+    }
+  }
+
+  const result = await users.findOneAndUpdate(
     {
-      ...getUserIdQuery(userId),
-      role: { $ne: "admin" },
+      $and: [
+        userIdQuery,
+        currentUser.role
+          ? { role: currentUser.role }
+          : { role: { $exists: false } },
+      ],
     },
     {
       $set: {
@@ -125,11 +160,19 @@ const updateUserRole = async (
         isVerified: false,
       },
     },
-    { returnDocument: "after" }
+    {
+      returnDocument: "after",
+      projection: {
+        name: 1,
+        email: 1,
+        role: 1,
+        isVerified: 1,
+      },
+    }
   );
 
   if (!result) {
-    throw new Error("User not found or admin role cannot be changed");
+    throw new Error("User role changed during this request");
   }
 
   return result;
